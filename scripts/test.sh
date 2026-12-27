@@ -7,5 +7,9 @@ if command -v node >/dev/null 2>&1; then
 fi
 bin="$(swift build -c release --show-bin-path)/ContentCheck"
 if [[ ! -x "$bin" ]]; then swift build -c release --product ContentCheck; fi
-"$bin" --report
+if [[ "${1:-}" == "--no-report" ]]; then
+    "$bin"
+else
+    "$bin" --report
+fi
 ./scripts/verify-project.sh

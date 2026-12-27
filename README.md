@@ -125,10 +125,24 @@
 xcodebuild -project PokerLab.xcodeproj -scheme PokerLab -configuration Release -derivedDataPath .build/Xcode build
 ```
 
+### 更新后自动同步
+
+这台 Mac 的 PokerLab 工作区已启用自动同步。正常更新用 `./scripts/build.sh`，更新后还要启动就用 `./scripts/run.sh`。首次安装的 `./scripts/install.sh` 也走同一流程。直接打开启动台的 App、在 Xcode 运行、只跑测试或执行 `./scripts/build.sh --package-only` 均不会发布代码。
+
+1. [更新脚本](scripts/update.py)记录待测文件，运行发布版测试、内容检查和文档检查。测试不改写覆盖报告。通过后才组装、验签并更新已安装的程序。测试期间项目内容发生变化会中止本次更新。
+2. 更新已有安装时只交换签名包里的 Contents。脚本会再次核对安装目录标识和文件。测试、打包或安装失败都不会推送。
+3. 仅为实际变动创建本地提交。同步范围包括项目源码、测试、课程、指定资源、文档、脚本及工程配置。个人档案、凭据文件、临时目录、应用包和压缩包不纳入自动提交。脚本另有常见密钥格式检查。
+4. 通过 GitHub CLI 确认账号、仓库编号、私有状态和推送权限，再快进更新 [GAKK1SMILE/PokerLab](https://github.com/GAKK1SMILE/PokerLab) 的 main 分支，最后核对远端提交。无内容变化时不产生空提交。
+
+断网或推送失败时，已测试的本地版本仍可运行。退出码 3 表示本地更新已完成、同步尚未确认。恢复连接后再次运行构建脚本会一并补推待同步提交。其他分支、手动暂存的改动、未经核验的目标和远端分叉都会暂停同步。先检查提示和 `git status`，处理后重试。脚本不会强推或自动合并。
+
+开关保存在仓库级 Git 配置中。新克隆默认关闭，需要启用时先确认 origin 为目标仓库的 HTTPS 地址，且 `gh` 已登录对应账号。可用 `git config --local pokerlab.autoSync true` 启用，或用 `git config --local pokerlab.autoSync false` 关闭。没有后台定时任务。
+
 ### 测试
 
 ```sh
 ./scripts/test.sh
+python3 scripts/test-sync.py
 ./scripts/stress.sh 1000
 POKERLAB_GALLERY_CHECK=1 POKERLAB_MOTION_CHECK=1 POKERLAB_LAYOUT_CHECK=1 POKERLAB_LESSON_CHECK=1 ./scripts/check-ui.sh
 ./scripts/benchmark.sh
@@ -140,6 +154,7 @@ POKERLAB_COURSE_CHECK=1 ./scripts/check-ui.sh
 ```
 
 - `./scripts/test.sh` 调用 Swift Testing、原型回归（检测到 Node 时）、全关内容检查与工程清单检查。完整 Xcode 可直接执行 `swift test -c release`。只有独立命令行工具时请使用 `./scripts/swift-tests.sh -c release`，它补上 Swift Testing 框架搜索路径。
+- `python3 scripts/test-sync.py` 使用隔离的临时 Git 仓库、模拟安装和 GitHub 接口核验同步与故障恢复，不触及实际应用或远端。
 - `./scripts/stress.sh 1000` 为每关运行 1,000 个固定种子及其变式，四组结果保存在 `.build/stress/group-*.log`。翻前全下题也按 128 万次模拟，压力测试用时较长。
 - `./scripts/check-ui.sh` 在独立内存库中渲染原生窗口，检查不同尺寸、字号、主题、公式切换和旧任务取消。预览在 `.build/inspection`。需要已登录的 Mac 图形桌面。`./scripts/qa-window.sh` 可打开一个供手工交互测试的独立窗口。
 - `./scripts/benchmark.sh` 用发布版测量权益计算、目录查询、图解数据准备与内存库读写。可单独传入 `engine`、`library` 或 `history`。`POKERLAB_UI_BENCHMARK=1` 可另测原生界面绘制。详见[性能对照](docs/performance.md)。
