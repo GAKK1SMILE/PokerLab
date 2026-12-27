@@ -1,0 +1,94 @@
+import Foundation
+import PokerCore
+
+/// The hero stays at the bottom. The six ledger positions move one place
+/// counterclockwise between hands, keeping chips and style with the player.
+public struct SixMaxSession: Sendable {
+    public static let buyIn = 10_000
+    public private(set) var hand: SixMaxHand
+    public private(set) var id = UUID().uuidString
+    public private(set) var number = 1
+    public private(set) var reloaded = Set<Int>()
+    private var previousNet = 0
+    private var started = Date()
+
+    public init(seed: UInt32 = .random(in: .min ... .max)) throws {
+        hand = try SixMaxHand(stacks: Array(repeating: Self.buyIn, count: 6), hero: 0, seed: seed)
+    }
+
+    public func seat(for player: Int) -> Int { (player + hand.hero) % 6 }
+    public func player(at seat: Int) -> Int { (seat - hand.hero + 6) % 6 }
+    public func style(at seat: Int) -> SixMaxStyle? {
+        let i = player(at: seat)
+        return i == 0 ? nil : SixMaxStyle.allCases[i-1]
+    }
+    public var delta: Int {
+        hand.result == nil ? 0 : hand.stacks[hand.hero] - hand.startingStacks[hand.hero]
+    }
+    public var net: Int { previousNet + delta }
+
+    public mutating func act(_ move: SixMaxMove) throws { try hand.act(move) }
+    public mutating func deal() throws { try hand.dealNextStreet() }
+
+    public mutating func next(seed: UInt32 = .random(in: .min ... .max)) throws {
+        guard hand.result != nil else { throw LabError("请先完成这一手") }
+        let final = hand.stacks
+        let rotated = final.indices.map { final[($0 + 1) % 6] }
+        let reload = Set(rotated.indices.filter { rotated[$0] < 100 })
+        let next = try SixMaxHand(stacks: rotated.map { $0 < 100 ? Self.buyIn : $0 },
+                                  hero: (hand.hero + 5) % 6, seed: seed)
+        // Book only settled profits, never the practice-chip reload.
+        previousNet += delta
+        hand = next
+        number += 1
+        reloaded = reload
+        id = UUID().uuidString
+        started = Date()
+    }
+
+    public func label(_ seat: Int) -> String {
+        ActionLedger.seats[seat] + (seat == hand.hero ? " · 你" : "")
+    }
+    public var distribution: [String] {
+        guard let result = hand.result else { return [] }
+        var lines = [String]()
+        for i in result.pots.indices {
+            let who = zip(result.winners[i], result.shares[i]).map { seat, share in
+                label(seat) + " +" + Self.amount(share)
+            }.joined(separator: "，")
+            let pool = i == 0 ? (result.pots.count == 1 ? "底池" : "主池") : "边池 \(i)"
+            lines.append("\(pool) \(Self.amount(result.pots[i]))　\(who)")
+        }
+        for seat in result.refunds.indices where result.refunds[seat] > 0 {
+            lines.append("退回 \(label(seat)) \(Self.amount(result.refunds[seat]))")
+        }
+        return lines
+    }
+
+    /// Reuse the editable, auditable personal hand format. The record has
+    /// no RNG state or hidden mucked cards, even after a folded hero wins no pot.
+    public func record() -> HandHistory? {
+        guard let result = hand.result else { return nil }
+        let shown = hand.visibleHands
+        var record = HandHistory()
+        record.id = id
+        record.date = started
+        record.title = "六人桌 · 第 \(number) 手　" + Cards.show(shown[hand.hero] ?? [])
+        record.position = ActionLedger.seats[hand.hero]
+        record.hero = Cards.show(shown[hand.hero] ?? [])
+        record.stack = Self.amount(hand.startingStacks[hand.hero])
+        record.startingBB = Dictionary(uniqueKeysWithValues: zip(ActionLedger.seats, hand.startingStacks.map(Self.amount)))
+        record.board = Cards.show(hand.board)
+        record.actions = hand.actions
+        let opponents = shown.keys.sorted().filter { $0 != hand.hero }
+        if !hand.folded.contains(hand.hero), opponents.count == 1, let seat = opponents.first {
+            record.opponent = Cards.show(shown[seat] ?? [])
+        }
+        let revealed = opponents.map { label($0) + " " + Cards.show(shown[$0] ?? []) }
+        record.history = ([result.showdown ? "摊牌　" + revealed.joined(separator: "　") : "未摊牌"] + distribution).joined(separator: "\n")
+        record.notes = "离线六人桌 · 盲注 0.5/1 BB · 本手净额 " + signed(Double(delta) / 100)
+        return record
+    }
+
+    public static func amount(_ units: Int) -> String { fmt(Double(units) / 100) }
+}

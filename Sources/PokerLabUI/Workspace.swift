@@ -56,6 +56,7 @@ struct AnswerJump: Equatable {
     let store: LocalStore
     let table = TableModel()
     let matrix = MatrixInspection()
+    let sixMax = SixMaxModel()
     @Published var user: Learner {
         didSet {
             cachedVisible = nil
@@ -310,6 +311,7 @@ struct AnswerJump: Equatable {
             if s.feedback, let rid = s.recordIDs.last { user.attempts[rid]?.draft.flagged.toggle() }
             persist()
         } else if case .record(let id) = page { user.attempts[id]?.draft.flagged.toggle(); persist() }
+        else if page == .lab && selectedLab == 3 { saveTableHand() }
         else if page == .lab { table.mark(); toast("牌局已存入个人记录") }
         else if case .level(let id) = page { favorite(id) }
     }

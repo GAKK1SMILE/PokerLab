@@ -14,8 +14,8 @@ struct SettingsPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     let width: CGFloat
     private let shortcuts = [
-        ("切换主页面","⌘1 – ⌘6"),("全局搜索","⌘K"),("打开设置","⌘,"),("返回或关闭","Esc"),
-        ("换整局","N"),("标记","M"),("展开计算或解析","空格"),("选择选项","1 – 9"),
+        ("切换主页面","⌘1 – ⌘3"),("全局搜索","⌘K"),("打开设置","⌘,"),("返回或关闭","Esc"),
+        ("随机发牌换整局","N"),("六人桌弃牌、过牌或跟注","F / C"),("六人桌存牌谱、下一手","M / N"),("标记","M"),("展开计算或解析","空格"),("选择选项","1 – 9"),
         ("逐步回放","←  →"),("下一步或提交","Return")
     ]
     var body: some View {
@@ -212,7 +212,9 @@ struct HandsPage: View {
                 }
                 if !h.history.isEmpty && (!h.usesLedger || revealed.contains(h.id)) { Text(h.history).reading() }
                 if revealed.contains(h.id) {
-                    Text("对手底牌　"+(h.opponent.isEmpty ? "未知" : h.opponent)).reading()
+                    if !h.usesLedger || !h.opponent.isEmpty {
+                        Text("对手底牌　"+(h.opponent.isEmpty ? "未知" : h.opponent)).reading()
+                    }
                     HistoryEvaluation(h:h)
                     if !h.notes.isEmpty { Text(h.notes).reading() }
                 }

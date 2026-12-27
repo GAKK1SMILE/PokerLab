@@ -49,6 +49,7 @@ struct Shell: View {
     @AppStorage("PL.zoom") var zoom = 1.0
     @Environment(\.pokerMotion) var motion
     @FocusState private var focus: Bool
+    var atTable: Bool { app.page == .lab && app.selectedLab == 3 }
     var body: some View {
         GeometryReader { geo in
             let width = min(1340,geo.size.width - max(64,geo.size.width*0.092))
@@ -60,7 +61,7 @@ struct Shell: View {
                             if app.page.isReviewHome { ReviewBar() }
                             bodyPage(width,geo.size.height-94).entrance(.screen)
                         }.frame(width:width,alignment:.leading)
-                            .padding(.top,app.page == .gallery ? 0 : 14).padding(.bottom,32)
+                            .padding(.top,app.page == .gallery ? 0 : 14).padding(.bottom,atTable ? 0 : 32)
                             .frame(maxWidth:.infinity,alignment:.top)
                             .id("pageTop")
                     }.coordinateSpace(name:"poker-content").id(app.page)
@@ -98,6 +99,7 @@ struct Shell: View {
                     }
                     .onChange(of:app.table.deal.board) { _,_ in if app.page == .lab { reader.scrollTo("pageTop",anchor:.top) } }
                 }
+                if atTable { SixMaxDock(model:app.sixMax,width:width) }
                 if app.page == .mix { MixDock().frame(width:width) }
                 if let s = app.session, s.isActive { SessionBar(s:s,width:width) }
                 HStack {
@@ -131,6 +133,7 @@ struct Shell: View {
     var footer: String {
         switch app.page {
         case .lab where app.selectedLab == 0: return "N 换整局   /   空格 计算过程   /   M 标记"
+        case .lab where atTable: return "F 弃牌   /   C 过牌或跟注   /   M 存牌谱   /   N 下一手"
         case .lab: return "仅供离线学习  ·  筹码单位 BB"
         case .gallery: return "⌘ K  搜索关卡或概念"
         case .chapter: return "⌘ K  搜索   /   Esc  回到图录"
@@ -145,7 +148,7 @@ struct Shell: View {
     }
     @ViewBuilder func bodyPage(_ w: CGFloat,_ h: CGFloat) -> some View {
         switch app.page {
-        case .lab: RandomLab(width:w)
+        case .lab: RandomLab(width:w,height:h)
         case .gallery: Gallery(width:w,height:h)
         case .chapter(let id): if let t = app.course.topic(id) { ChapterPage(topic:t,width:w) }
         case .mix: MixBuilder(width:w)
@@ -166,11 +169,24 @@ struct Shell: View {
     }
     func handle(_ e: KeyPress) -> KeyPress.Result {
         if app.panel != nil || NSApp.keyWindow?.firstResponder is NSTextView || !e.modifiers.intersection([.command,.control,.option]).isEmpty { return .ignored }
+        if atTable, let i = app.sixMax.replayStep {
+            if e.key == .leftArrow { app.sixMax.review(i-1); return .handled }
+            if e.key == .rightArrow { app.sixMax.review(i+1); return .handled }
+            if e.key == .escape { app.sixMax.review(nil); return .handled }
+        }
         if e.key == .escape {
             if app.page == .lab, app.selectedLab == 2, app.matrix.selection.isPinned {
                 app.matrix.reset()
             } else { app.back() }
             return .handled
+        }
+        if atTable {
+            switch e.characters.lowercased() {
+            case "f": app.sixMax.play(.init(.fold)); return .handled
+            case "c": app.sixMax.match(); return .handled
+            case "n": app.sixMax.next(); return .handled
+            default: break
+            }
         }
         if e.characters.lowercased() == "m" { app.mark(); return .handled }
         if case .level = app.page {

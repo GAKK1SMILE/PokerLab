@@ -32,10 +32,11 @@ import Training
             if ProcessInfo.processInfo.environment["POKERLAB_LESSON_CHECK"] == "1" {
                 try LessonChecks.draw(app.catalog,root)
             }
+            let sixMaxCheck = ProcessInfo.processInfo.environment["POKERLAB_SIXMAX_CHECK"] == "1"
             let matrixCheck = ProcessInfo.processInfo.environment["POKERLAB_MATRIX_CHECK"] == "1"
             let submissionCheck = ProcessInfo.processInfo.environment["POKERLAB_SUBMISSION_CHECK"] == "1"
             let courseCheck = ProcessInfo.processInfo.environment["POKERLAB_COURSE_CHECK"] == "1"
-            if !matrixCheck && !submissionCheck && !courseCheck { try FormulaChecks.draw(root) }
+            if !sixMaxCheck && !matrixCheck && !submissionCheck && !courseCheck { try FormulaChecks.draw(root) }
             if ProcessInfo.processInfo.environment["POKERLAB_GALLERY_CHECK"] == "1" { try GalleryChecks.draw(root) }
             try await Task.sleep(for:.milliseconds(600))
             guard let win = NSApp.windows.first(where: { $0.title == "PokerLab" }),let content = win.contentView else {
@@ -53,6 +54,12 @@ import Training
                 guard let data = bitmap.representation(using:.png,properties:[:]) else { throw LabError("图片编码失败") }
                 try data.write(to:root.appendingPathComponent(name+".png"))
                 print("UI",name,content.bounds.size,bitmap.pixelsWide,bitmap.pixelsHigh)
+            }
+            if sixMaxCheck {
+                try await SixMaxChecks.run(app,capture:capture)
+                print("UI CHECK COMPLETE")
+                NSApp.terminate(nil)
+                return
             }
             if courseCheck {
                 try await CourseChecks.run(app,capture:capture)

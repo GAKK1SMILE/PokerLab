@@ -94,7 +94,13 @@ public enum MathModel {
             else {
                 let eligible = seats.filter { !folded.contains($0) }
                 guard !eligible.isEmpty else { throw LabError("有一层底池没有可获胜玩家") }
-                pots.append(Pot(amount:amount,eligible:eligible))
+                // A folded player's contribution adds dead money, not a
+                // new side pot. Combine it before rounding any split.
+                if let last = pots.last, last.eligible == eligible {
+                    pots[pots.count-1] = Pot(amount:last.amount+amount,eligible:eligible)
+                } else {
+                    pots.append(Pot(amount:amount,eligible:eligible))
+                }
             }
             previous = high
         }

@@ -7,9 +7,9 @@ struct RandomLab: View {
     @EnvironmentObject var app: Workspace
     @EnvironmentObject var table: TableModel
     @AppStorage("PL.zoom") private var zoom = 1.0
-    let width: CGFloat
+    let width: CGFloat, height: CGFloat
     var body: some View {
-        VStack(alignment:.leading,spacing:22) {
+        VStack(alignment:.leading,spacing:app.selectedLab == 3 ? 12 : 22) {
             VStack(alignment:.leading,spacing:12) {
                 ViewThatFits(in:.horizontal) {
                     HStack(spacing:24) { tabs; Spacer(minLength:8); controls }
@@ -18,6 +18,7 @@ struct RandomLab: View {
                 Hairline()
             }
             switch app.selectedLab {
+            case 3: SixMaxTable(model:app.sixMax,width:width,height:height)
             case 1: PolarView(width:width)
             case 2: MatrixView(width:width)
             default:
@@ -32,16 +33,19 @@ struct RandomLab: View {
     }
     var tabs: some View {
         HStack(spacing:26) {
-            ForEach(0..<3,id:\.self) { i in
-                TextTab(["随机发牌","攻防模型","起手牌矩阵"][i],active:app.selectedLab == i) { app.selectedLab = i }
+            ForEach([0,3,1,2],id:\.self) { i in
+                TextTab(["随机发牌","攻防模型","起手牌矩阵","六人桌"][i],active:app.selectedLab == i) { app.selectedLab = i }
             }
         }.fixedSize()
     }
-    var controls: some View {
-        HStack(spacing:24) {
-            BarAction("自选混练","shuffle") { app.go(.mix) }
-            BarAction("连续十手","square.stack.3d.up") { app.tenHands() }
-        }.fixedSize()
+    @ViewBuilder var controls: some View {
+        if app.selectedLab == 3 { SixMaxControls(model:app.sixMax) }
+        else {
+            HStack(spacing:24) {
+                BarAction("自选混练","shuffle") { app.go(.mix) }
+                BarAction("连续十手","square.stack.3d.up") { app.tenHands() }
+            }.fixedSize()
+        }
     }
 }
 

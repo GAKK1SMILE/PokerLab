@@ -65,6 +65,7 @@ struct MainBar: View {
                 Tool("magnifyingglass","搜索  ⌘K") { app.search() }
                 Menu {
                     Section("练习") {
+                        Button("六人桌") { app.open(.sixMax) }
                         Button("连续十手") { app.tenHands() }
                         Button("自选混练") { app.go(.mix) }
                         if !resumable.isEmpty {

@@ -285,13 +285,14 @@ struct LibrarySearch: View {
 }
 
 enum SearchDestination: String, CaseIterable {
-    case deal = "随机发牌", math = "计算过程与假设", polar = "攻防模型", matrix = "起手牌矩阵"
+    case deal = "随机发牌", sixMax = "六人桌", math = "计算过程与假设", polar = "攻防模型", matrix = "起手牌矩阵"
     case gallery = "图录", mix = "自选混练", ten = "连续十手"
     case history = "复盘记录", review = "复习列表", progress = "学习进度", hands = "个人牌谱"
     case settings = "设置与备份"
     var keywords: String {
         switch self {
         case .deal: return "牌桌 连续发牌 随机训练"
+        case .sixMax: return "德州扑克 人机 打牌 对战 电脑 6max 6人桌 练手"
         case .math: return "公式 权益 计算器 EV 保本"
         case .polar: return "极化 实验"
         case .matrix: return "范围表 导入"
@@ -307,6 +308,7 @@ enum SearchDestination: String, CaseIterable {
     var icon: String {
         switch self {
         case .deal: return "suit.spade"
+        case .sixMax: return "person.3"
         case .math: return "function"
         case .polar: return "slider.horizontal.3"
         case .matrix: return "square.grid.3x3"
@@ -325,6 +327,9 @@ enum SearchDestination: String, CaseIterable {
 extension Workspace {
     func open(_ target: SearchDestination) {
         switch target {
+        case .sixMax:
+            selectedLab = 3
+            go(.lab)
         case .deal,.math,.polar,.matrix:
             selectedLab = target == .matrix ? 2 : target == .polar ? 1 : 0
             if target == .math && table.concealed {
