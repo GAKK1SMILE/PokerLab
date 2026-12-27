@@ -14,6 +14,35 @@ import Training
     // rewinds the live engine or re-runs a computer decision.
     private var frames = [SixMaxSession]()
     @Published private(set) var replayStep: Int?
+    @Published private(set) var analysis: SixMaxReviewModel?
+    private(set) var liveReview: SixMaxReviewModel?
+    @Published var reportRequest: SixMaxReportRequest? { didSet { schedule() } }
+
+    func openReport(_ index: Int? = nil) {
+        guard let ready = analysis ?? liveReview, ready.report != nil || ready.issue != nil else { return }
+        reportRequest = SixMaxReportRequest(model:ready,index:index)
+    }
+
+    /// Locate the frame *before* the player's action, including deals between
+    /// streets. Two decisions on one street must lead to different frames.
+    func revisit(_ spot: SixMaxSpot) {
+        guard let index = frames.firstIndex(where: {
+            $0.hand.events.count == spot.index && $0.hand.board == spot.turn.board &&
+            $0.hand.turn?.seat == spot.hero
+        }) else { return }
+        reportRequest = nil
+        review(index)
+    }
+
+    private func reviewIfSettled() {
+        guard let session, session.hand.result != nil else { return }
+        skipping = false
+        let model = liveReview ?? SixMaxReviewModel(id:session.id,title:"第 \(session.number) 手")
+        model.settle(session.reviewInput)
+        analysis = model
+        liveReview = nil
+    }
+
     var lastStep: Int { max(0,frames.count-1) }
     var shown: SixMaxSession? {
         if let i = replayStep, frames.indices.contains(i) { return frames[i] }
@@ -26,6 +55,9 @@ import Training
         replayStep = index
     }
     private func beginHand() {
+        analysis = nil
+        liveReview = session.map { SixMaxReviewModel(id:$0.id,title:"第 \($0.number) 手") }
+        reportRequest = nil
         replayStep = nil
         frames = session.map { [$0] } ?? []
         skipping = false
@@ -34,7 +66,7 @@ import Training
     private var visible = false
     private var pending: Task<Void,Never>?
 
-    var isRunning: Bool { visible && !paused && !confirmingRestart && failure == nil }
+    var isRunning: Bool { visible && !paused && !confirmingRestart && reportRequest == nil && failure == nil }
     var decision: SixMaxTurn? {
         guard let hand = session?.hand, let turn = hand.turn, turn.seat == hand.hero else { return nil }
         return turn
@@ -65,15 +97,22 @@ import Training
 
     #if DEBUG
     func preview(_ game: SixMaxSession) {
-        if session?.id != game.id { frames = [] }
+        if session?.id != game.id {
+            frames = []
+            liveReview = SixMaxReviewModel(id:game.id,title:"第 \(game.number) 手")
+            analysis = nil
+            reportRequest = nil
+            replayStep = nil
+        }
         frames.append(game)
         session = game
+        reviewIfSettled()
         schedule()
     }
     #endif
 
     func next() {
-        guard isRunning, replayStep == nil, session?.hand.result != nil else { return }
+        guard isRunning, replayStep == nil, reportRequest == nil, session?.hand.result != nil else { return }
         do {
             try session?.next()
             beginHand()
@@ -117,7 +156,14 @@ import Training
     private func schedule() {
         pending?.cancel()
         pending = nil
-        guard isRunning, let game = session, game.hand.result == nil, decision == nil else { return }
+        guard isRunning, let game = session, game.hand.result == nil else {
+            if !visible { liveReview?.cancelPreparation() }
+            return
+        }
+        if let decision {
+            liveReview?.anticipate(decision,starting:game.hand.startingStacks)
+            return
+        }
         let delay = skipping ? 35 : game.hand.needsDeal ? (quick ? 270 : 720) : (quick ? 155 : 570)
         let turn = game.hand.turn
         let style = turn.flatMap { game.style(at: $0.seat) }
@@ -139,10 +185,15 @@ import Training
 
     private func apply(_ move: SixMaxMove?) {
         do {
-            if let move { try session?.act(move) }
-            else { try session?.deal() }
+            if let move {
+                let heroTurn = decision
+                try session?.act(move)
+                if let heroTurn, let session {
+                    liveReview?.played(move,turn:heroTurn,starting:session.hand.startingStacks)
+                }
+            } else { try session?.deal() }
             if let session { frames.append(session) }
-            if session?.hand.result != nil { skipping = false }
+            reviewIfSettled()
         } catch { failure = error.localizedDescription }
         schedule()
     }

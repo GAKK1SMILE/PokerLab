@@ -99,7 +99,7 @@ struct Shell: View {
                     }
                     .onChange(of:app.table.deal.board) { _,_ in if app.page == .lab { reader.scrollTo("pageTop",anchor:.top) } }
                 }
-                if atTable { SixMaxDock(model:app.sixMax,width:width) }
+                if atTable { SixMaxDock(model:app.sixMax,width:width,windowHeight:geo.size.height) }
                 if app.page == .mix { MixDock().frame(width:width) }
                 if let s = app.session, s.isActive { SessionBar(s:s,width:width) }
                 HStack {
@@ -107,7 +107,7 @@ struct Shell: View {
                     Spacer()
                     if app.busy { HStack { ProgressView().controlSize(.mini); Caption("生成题面…") } }
                     else if let text = app.notice { Text(text).captionPL().entrance(.feedback).id(text) }
-                    else { Caption("POKERLAB   /   \(app.catalog.contentVersion)") }
+                    else { Caption(buildLabel) }
                 }.frame(height:36).padding(.horizontal,34)
             }.frame(width:geo.size.width,height:geo.size.height)
         }.background(Color.paper).foregroundStyle(Color.ink).tint(Color.ink)
@@ -129,6 +129,14 @@ struct Shell: View {
     var scrollID: Binding<String?> {
         let p = app.page
         return Binding(get:{app.scrollPositions[p]},set:{ value in if let value { app.scrollPositions[p] = value } })
+    }
+    private var buildLabel: String {
+        #if DEBUG
+        if CommandLine.arguments.contains("--inspect-ui"), ProcessInfo.processInfo.environment["POKERLAB_INSPECTION"] == nil {
+            return "QA 测试窗口 · 退出后不保留记录"
+        }
+        #endif
+        return "POKERLAB   /   \(app.catalog.contentVersion)"
     }
     var footer: String {
         switch app.page {
@@ -169,6 +177,7 @@ struct Shell: View {
     }
     func handle(_ e: KeyPress) -> KeyPress.Result {
         if app.panel != nil || NSApp.keyWindow?.firstResponder is NSTextView || !e.modifiers.intersection([.command,.control,.option]).isEmpty { return .ignored }
+        if atTable && app.sixMax.reportRequest != nil { return .ignored }
         if atTable, let i = app.sixMax.replayStep {
             if e.key == .leftArrow { app.sixMax.review(i-1); return .handled }
             if e.key == .rightArrow { app.sixMax.review(i+1); return .handled }

@@ -13,7 +13,7 @@ struct SixMaxControls: View {
                         Subhead("六人桌 · 离线练习")
                         Text("每人 100 BB，盲注 0.5 / 1 BB。庄位每手顺时针移动。筹码不足 1 BB 时，下一手自动补至 100 BB，补码不计入净额。")
                         Text("跟注显示还需投入的筹码。下注、加到和全下显示本街累计额。加注时，底池比例按跟注后的底池计算。")
-                        Text("电脑只看自己的手牌和公开信息。悬停座位可查看打法。离开页面会暂停，退出应用前可将已结束的手牌存入个人牌谱。")
+                        Text("电脑只看自己的手牌和公开信息。悬停座位可查看打法。离开页面会暂停，结算后会自动逐步点评。存入个人牌谱后可以重新查看。")
                     }.type(14).lineSpacing(4).fixedSize(horizontal:false,vertical:true)
                         .frame(width:355,alignment:.leading).padding(22)
                 }
@@ -46,7 +46,10 @@ struct SixMaxTable: View {
                 SixMaxFelt(game:game,w:w,h:h).id(game.id)
                 if wide {
                     Rectangle().fill(Color.rule).frame(width:1)
-                    SixMaxLog(game:game).frame(width:sidebar)
+                    if model.replayStep == nil, let analysis = model.analysis {
+                        SixMaxRecap(analysis:analysis,game:game,open:model.openReport)
+                            .frame(width:sidebar).id(game.id)
+                    } else { SixMaxLog(game:game).frame(width:sidebar) }
                 }
             }
         }.frame(width:width,height:h)

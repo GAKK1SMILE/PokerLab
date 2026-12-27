@@ -71,6 +71,7 @@ public struct SixMaxSession: Sendable {
         guard let result = hand.result else { return nil }
         let shown = hand.visibleHands
         var record = HandHistory()
+        record.fromSixMax = true
         record.id = id
         record.date = started
         record.title = "六人桌 · 第 \(number) 手　" + Cards.show(shown[hand.hero] ?? [])
@@ -91,4 +92,34 @@ public struct SixMaxSession: Sendable {
     }
 
     public static func amount(_ units: Int) -> String { fmt(Double(units) / 100) }
+}
+
+public extension SixMaxSession {
+    func reviewInput() throws -> SixMaxReviewInput {
+        guard hand.result != nil, let hole = hand.visibleHands[hand.hero] else {
+            throw LabError("结束这一手后才能查看点评")
+        }
+        return try SixMaxReviewInput(hero:hand.hero,hole:hole,board:hand.board,
+                                     startingStacks:hand.startingStacks,actions:hand.actions)
+    }
+}
+
+public extension HandHistory {
+    var hasSixMaxSource: Bool {
+        fromSixMax ?? (title.hasPrefix("六人桌 · 第 ") && notes.hasPrefix("离线六人桌 · 盲注"))
+    }
+
+    /// Rebuild from the saved public ledger on demand. Neither edits to notes
+    /// nor the recorded opponent hand can feed the decision model.
+    func reviewInput() throws -> SixMaxReviewInput {
+        guard hasSixMaxSource, let actions, let heroSeat = ActionLedger.seats.firstIndex(of:position) else {
+            throw LabError("逐步点评需要六人桌的完整行动记录")
+        }
+        let stacks = try ActionLedger.seats.map { name -> Int in
+            guard let n = Double(startingBB?[name] ?? ""), (1...100_000).contains(n),
+                  abs((n*100).rounded()-n*100) < 1e-6 else { throw LabError("请核对 \(name) 的起始筹码") }
+            return Int((n*100).rounded())
+        }
+        return try SixMaxReviewInput(hero:heroSeat,hole:Cards.parse(hero),board:Cards.parse(board),startingStacks:stacks,actions:actions)
+    }
 }

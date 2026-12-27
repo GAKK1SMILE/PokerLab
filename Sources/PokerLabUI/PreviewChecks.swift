@@ -48,12 +48,14 @@ import Training
             func capture(_ name: String,_ w: Int = 1280, _ h: Int = 800) async throws {
                 win.setContentSize(NSSize(width:w,height:h))
                 try await Task.sleep(for:.milliseconds(760))
-                content.layoutSubtreeIfNeeded()
-                guard let bitmap = content.bitmapImageRepForCachingDisplay(in:content.bounds) else { throw LabError("无法读取绘图缓存") }
-                content.cacheDisplay(in:content.bounds,to:bitmap)
+                let target = name.hasPrefix("coach-detail") ? win.attachedSheet?.contentView : content
+                guard let target else { throw LabError("未打开点评页") }
+                target.layoutSubtreeIfNeeded()
+                guard let bitmap = target.bitmapImageRepForCachingDisplay(in:target.bounds) else { throw LabError("无法读取绘图缓存") }
+                target.cacheDisplay(in:target.bounds,to:bitmap)
                 guard let data = bitmap.representation(using:.png,properties:[:]) else { throw LabError("图片编码失败") }
                 try data.write(to:root.appendingPathComponent(name+".png"))
-                print("UI",name,content.bounds.size,bitmap.pixelsWide,bitmap.pixelsHigh)
+                print("UI",name,target.bounds.size,bitmap.pixelsWide,bitmap.pixelsHigh)
             }
             if sixMaxCheck {
                 try await SixMaxChecks.run(app,capture:capture)

@@ -8,7 +8,7 @@ struct SixMaxDock: View {
     @EnvironmentObject private var app: Workspace
     @AppStorage("PL.zoom") private var zoom = 1.0
     @State private var showLog = false
-    let width: CGFloat
+    let width: CGFloat, windowHeight: CGFloat
     static func height(_ zoom: CGFloat) -> CGFloat { 54 + 50 * zoom }
     var compact: Bool { width < 690 + 260 * zoom }
 
@@ -17,37 +17,57 @@ struct SixMaxDock: View {
             Hairline()
             if let game = model.shown {
                 VStack(spacing:9) {
-                    HStack(spacing:15) {
-                        Text(status(game)).type(15,.semibold)
-                        if game.hand.result == nil, let name = category(game.hand) {
-                            Text(name).type(13,.medium).foregroundStyle(Color.quiet)
-                        }
-                        Spacer(minLength:0)
-                        if compact {
-                            Button("第 \(game.number) 手 · 行动记录 ↗") { showLog.toggle() }
-                                .block(.link,small:true)
-                                .popover(isPresented:$showLog) {
-                                    SixMaxLog(game:game).padding(20).frame(width:360,height:430)
-                                }
-                        } else if let turn = model.decision, !model.paused {
-                            if let kind = turn.available.first(where:\.usesAmount) {
-                                Caption(kind.rawValue + " " + SixMaxSession.amount(turn.minRaiseTo) + " – " + SixMaxSession.amount(turn.maxRaiseTo) + " BB")
-                            } else if turn.maxRaiseTo > turn.high {
-                                if turn.available.contains(.allIn) { Caption("筹码不足完整加注，只能全下加注") }
-                                else if turn.stacks.indices.contains(where:{ $0 != turn.seat && turn.stacks[$0] > 0 && !turn.folded.contains($0) }) {
-                                    Caption("不足额加注，未重开加注权")
-                                } else { Caption("其余对手已全下") }
-                            }
-                        }
-                    }.frame(height:23*zoom)
+                    statusRow(game)
                     controls(game).frame(minHeight:40*zoom)
                 }.frame(maxHeight:.infinity)
             }
         }.frame(width:width,height:Self.height(zoom))
+            .sheet(item:$model.reportRequest) { request in
+                SixMaxReportView(analysis:request.model,initial:request.index,revisit:jump,
+                                 width:min(916,width),height:min(696,max(518,windowHeight-88)))
+            }
             .alert("全下跟注 " + SixMaxSession.amount(model.decision?.cost ?? 0) + " BB？",isPresented:$model.confirmingCall) {
                 Button("取消",role:.cancel) {}
                 Button("确认跟注") { model.callAllIn() }
             } message: { Text("这次跟注将投入你剩余的全部筹码。") }
+    }
+
+    func statusRow(_ game:SixMaxSession) -> some View {
+        HStack(spacing:15) {
+            Text(status(game)).type(15,.semibold)
+            if game.hand.result == nil, let name = category(game.hand) {
+                Text(name).type(13,.medium).foregroundStyle(Color.quiet)
+            }
+            Spacer(minLength:0)
+            if let live = model.liveReview, live.report != nil {
+                SixMaxLiveFeedback(analysis:live,open:model.openReport)
+            } else if let analysis = model.analysis, model.replayStep == nil {
+                SixMaxTakeaway(analysis:analysis,open:model.openReport)
+            } else if let analysis = model.analysis, let i = analysis.report?.decisions.firstIndex(where:{ $0.id == game.hand.actions.count && $0.spot.street == game.hand.street }) {
+                Button("本步点评 ↗") { model.openReport(i) }.block(.link,small:true)
+            }
+            if compact {
+                Button("第 \(game.number) 手 · 行动记录 ↗") { showLog.toggle() }
+                    .block(.link,small:true)
+                    .popover(isPresented:$showLog) {
+                        SixMaxLog(game:game).padding(20).frame(width:360,height:430)
+                    }
+            } else if let turn = model.decision, !model.paused, (model.liveReview?.report == nil || width > 1050*zoom) {
+                if let kind = turn.available.first(where:\.usesAmount) {
+                    Caption(kind.rawValue + " " + SixMaxSession.amount(turn.minRaiseTo) + " – " + SixMaxSession.amount(turn.maxRaiseTo) + " BB")
+                } else if turn.maxRaiseTo > turn.high {
+                    if turn.available.contains(.allIn) { Caption("筹码不足完整加注，只能全下加注") }
+                    else if turn.stacks.indices.contains(where:{ $0 != turn.seat && turn.stacks[$0] > 0 && !turn.folded.contains($0) }) {
+                        Caption("不足额加注，未重开加注权")
+                    } else { Caption("其余对手已全下") }
+                }
+            }
+        }.frame(height:23*zoom)
+    }
+
+    private var jump: ((SixMaxSpot) -> Void)? {
+        if model.analysis == nil { return nil }
+        return model.revisit
     }
 
     func category(_ hand:SixMaxHand) -> String? {
@@ -103,6 +123,7 @@ struct SixMaxDock: View {
             }
         } else if game.hand.result != nil {
             HStack(spacing:22) {
+                BarAction("逐步点评","text.magnifyingglass") { model.openReport() }
                 if model.lastStep > 0 {
                     BarAction("回看本手","gobackward") { model.review(0) }
                 }
@@ -138,6 +159,7 @@ private struct SixMaxDecision: View {
     let turn: SixMaxTurn
     let compact: Bool
     @ObservedObject var model: SixMaxModel
+    @AppStorage("PL.zoom") private var zoom = 1.0
     @State private var input: String
     @State private var confirmShove = false
 
@@ -162,10 +184,11 @@ private struct SixMaxDecision: View {
             if turn.available.contains(.fold) {
                 Button("弃牌") { model.play(.init(.fold)) }.block(.edge,small:compact)
             }
+            Spacer(minLength:compact ? 24 : 48)
             Button(matchLabel) { model.match() }.block(.edge,small:compact)
-            Spacer(minLength:0)
             if let kind = turn.available.first(where:\.usesAmount) {
-                if !compact {
+                Rectangle().fill(Color.rule).frame(width:1,height:22)
+                if !compact && zoom <= 1.1 {
                     ForEach(sizing.presets,id:\.0) { name,total in
                         Button(name) { input = SixMaxSession.amount(total) }
                             .block(total == amount ? .active : .muted,small:true)

@@ -28,6 +28,12 @@ public enum SixMaxStyle: String, CaseIterable, Sendable {
 /// Only own cards and public information from the current turn are available.
 public enum SixMaxBot {
     public static func choose(_ turn: SixMaxTurn, style: SixMaxStyle, seed: UInt32) -> SixMaxMove {
+        response(turn,style:style,seed:seed,trials:144)
+    }
+
+    // The post-hand model can use the same decision policy for hypothetical
+    // cards without ever consulting a live hand or its deal stream.
+    static func response(_ turn: SixMaxTurn, style: SixMaxStyle, seed: UInt32, trials: Int) -> SixMaxMove {
         var rng = DealRandom(seed)
         let passive = SixMaxMove(turn.available.contains(.check) ? .check : .call)
         guard turn.hole.count == 2, (0..<6).contains(turn.seat), Cards.stages.contains(turn.street),
@@ -60,7 +66,7 @@ public enum SixMaxBot {
             let blind = turn.seat >= 4
             let width = profile.width * (0.86 + rng.unit() * 0.28)
             if high <= 100 {
-                let open = [18.0, 23, 31, 43, 41, 16][turn.seat] * width
+                let open = openWidths[turn.seat] * width
                 guard percentile <= open else { return fold }
                 let limpers = turn.actions.filter { $0.kind == .call }.count
                 if percentile < 4 || rng.unit() < profile.aggression {
@@ -84,7 +90,7 @@ public enum SixMaxBot {
         }
 
         let rivals = max(1, 5 - turn.folded.count)
-        let estimate = sample(turn, rivals: rivals, rng: &rng)
+        let estimate = sample(turn, rivals: rivals, trials:trials, rng: &rng)
         if estimate.shared { return passive }
         let last = [4, 5, 0, 1, 2, 3].last { !turn.folded.contains($0) } == turn.seat
         let hasAllIn = turn.stacks.indices.contains { turn.stacks[$0] == 0 && !turn.folded.contains($0) }
@@ -108,7 +114,8 @@ public enum SixMaxBot {
 
     /// Top percentage of the 1,326 physical combinations, using a hand-ordered
     /// opening range. Hands below this list can still check or take a tiny price.
-    private static let topPercent: [String: Double] = {
+    static let openWidths = [18.0, 23, 31, 43, 41, 16]
+    static let topPercent: [String: Double] = {
         let order = """
         AA KK QQ AKs JJ AKo AQs TT AJs KQs AQo 99 ATs KJs QJs KQo 88 AJo KTs QTs JTs
         A9s 77 A8s KJo A5s T9s 66 ATo A4s 98s J9s K9s QJo 55 87s Q9s A3s A7s 44 T8s
@@ -129,11 +136,10 @@ public enum SixMaxBot {
 
     /// A fixed budget keeps a full six-way flop cheap. All live opponents and
     /// missing board cards are sampled without replacement within each trial.
-    private static func sample(_ turn: SixMaxTurn, rivals: Int, rng: inout DealRandom)
+    private static func sample(_ turn: SixMaxTurn, rivals: Int, trials:Int, rng: inout DealRandom)
         -> (share: Double, drawRate: Double, shared: Bool) {
         let hand = Rank.mask(turn.hole), board = Rank.mask(turn.board)
         let category = Rank.score(hand | board) / 1_000_000
-        let trials = 144
         var share = 0.0, draws = 0, shared = turn.street == 5
         for _ in 0..<trials {
             var used = board | hand

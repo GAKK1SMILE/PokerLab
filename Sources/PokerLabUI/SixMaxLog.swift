@@ -81,7 +81,7 @@ struct SixMaxLog: View {
 
 /// Show only the player's own made hand until showdown. Afterwards the
 /// same strip can compare each revealed player's best five on the board.
-private struct SixMaxStrength: View {
+struct SixMaxStrength: View {
     let game: SixMaxSession
     @State private var selected: Int?
     private var hand: SixMaxHand { game.hand }

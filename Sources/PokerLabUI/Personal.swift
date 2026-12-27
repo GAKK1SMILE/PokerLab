@@ -183,6 +183,7 @@ struct PanelView: View {
 struct HandsPage: View {
     @EnvironmentObject var app: Workspace
     @State private var revealed = Set<String>()
+    @State private var analysis: SixMaxReviewModel?
     var body: some View {
         VStack(alignment:.leading,spacing:22) {
             HStack {
@@ -222,6 +223,15 @@ struct HandsPage: View {
                     Button(revealed.contains(h.id) ? "隐藏结果" : "查看结果与核验") {
                         if !revealed.insert(h.id).inserted { revealed.remove(h.id) }
                     }.block()
+                    if h.hasSixMaxSource && h.usesLedger {
+                        Button("逐步点评") {
+                            if let ready = app.sixMax.analysis, ready.id == h.id, app.sixMax.session?.record() == h {
+                                analysis = ready
+                            } else {
+                                analysis = SixMaxReviewModel(id:h.id,title:"个人牌谱",input:h.reviewInput)
+                            }
+                        }.block(.edge)
+                    }
                     Button("编辑") { app.panel = .history(h.id) }.block(.link)
                     Button("复制并改条件") {
                         var copy = h; copy.id = UUID().uuidString; copy.date = Date(); copy.title += " · 对照"
@@ -230,6 +240,8 @@ struct HandsPage: View {
                 }
             }
             if !app.user.hands.isEmpty { Button("练习牌谱校验 F207 ↗") { app.go(.level("F207")) }.block(.link) }
+        }.sheet(item:$analysis) { current in
+            SixMaxReportView(analysis:current,initial:nil,revisit:nil)
         }
     }
 }
