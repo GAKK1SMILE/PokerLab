@@ -1,0 +1,17 @@
+{
+  "id": "A209",
+  "generator": "A202",
+  "areaId": "A",
+  "moduleId": "A2",
+  "title": "比较有效跟注价格",
+  "difficulty": 1,
+  "interaction": "numeric",
+  "answerBasis": "exact",
+  "task": "根据双方能匹配的投入，计算跟注最低权益",
+  "check": "退回未被匹配的部分，再以待跟金额除以最终可以争夺的底池",
+  "variation": "只调整本街下注相对原池的比例",
+  "trainingConstraints": "单挑终局，无抽水，覆盖不同下注尺度和短码截断。",
+  "tags": ["跟注", "有效筹码", "保本"],
+  "conceptIds": ["K024","K078"],
+  "related": ["A202","A204"]
+}

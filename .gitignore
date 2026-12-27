@@ -1,0 +1,32 @@
+.build/
+.swiftpm/
+.DS_Store
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcuserdatad/
+
+# Local packages and compiled products
+/dist/*
+!/dist/.gitkeep
+*.app/
+*.dSYM/
+*.xcarchive/
+*.xcresult/
+
+# Personal practice data and local configuration
+*.store
+*.store-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+/Backups/
+before-restore-*.json
+PokerLab-学习档案*.json
+.env
+.env.*
+!.env.example
+*.p12
+*.p8
+*.mobileprovision
