@@ -34,6 +34,10 @@ enum Page: Hashable {
     }
     var isReviewHome: Bool { self == .history || self == .hands || self == .progress }
 }
+enum ScrollTarget: String {
+    case top = "pageTop", answers, polar, derivation, runouts
+}
+
 enum Panel: Identifiable {
     case term(String), restore, table, history(String?), card(Int), code
     var id: String { String(describing:self) }
@@ -105,27 +109,16 @@ struct AnswerJump: Equatable {
     @Published var importTable: TeachingTable?
     @Published var example: Exercise?
     @Published var selectedLab: LabPage = .deal
-    @Published var polarToken = 0
-    @Published var reviewScope = ""
-    @Published var showLabHistory = false
-    @Published var historyID = ""
-    @Published var historyStreet = ""
-    @Published var historyConfidence = ""
-    @Published var historyIssue = ""
-    @Published var visibleRecords: Set<String>?
+    @Published var historyFilter = HistoryFilter()
     var scrollPositions: [Page:String] = [:]
-    @Published var scrollToken = 0
-    func scrollToStart() { scrollPositions[page] = nil; scrollToken += 1 }
-    @Published var expansionToken = 0
-    @Published var answerToken = 0
+    let scroll = PassthroughSubject<ScrollTarget,Never>()
+    let expand = PassthroughSubject<Void,Never>()
+    func scrollToStart() { scrollPositions[page] = nil; scroll.send(.top) }
     @Published private(set) var answerJump: AnswerJump?
     let lessonHover = LessonHover()
     let lessonCommands = PassthroughSubject<LessonCommand,Never>()
-    @Published var runoutToken = 0
-    @Published var derivationToken = 0
     private var lastUnfinished: String?
     private var generation: Task<Void,Never>?
-    private var generationID = UUID()
     private var toastTask: Task<Void,Never>?
     private var saveTask: Task<Void,Never>?
     var page: Page { pages.last ?? .lab }
@@ -206,11 +199,15 @@ struct AnswerJump: Equatable {
     private func doSave() {
         do { try store.save(user) } catch { self.error = "保存失败，已保留原库。\n\(error.localizedDescription)" }
     }
-    func go(_ next: Page, root: Bool = false) {
+    private func leavePage() {
         answerJump = nil
-        if let s = session, s.isActive, !s.feedback { lastUnfinished = s.id }
+        generation?.cancel()
+        busy = false
         persist()
-        generation?.cancel(); generationID = UUID(); busy = false
+    }
+    func go(_ next: Page, root: Bool = false) {
+        if let s = session, s.isActive, !s.feedback { lastUnfinished = s.id }
+        leavePage()
         panel = nil
         // Direct links and sequential steps converge on the same parent
         // topic. Stepping through 144 lessons never builds 144 back pages.
@@ -232,8 +229,7 @@ struct AnswerJump: Equatable {
     }
     func back() {
         if panel != nil { panel = nil; return }
-        answerJump = nil
-        persist(); generation?.cancel(); generationID = UUID(); busy = false
+        leavePage()
         if pages.count > 1 { pages.removeLast() }
         else if page != .gallery { pages = [.gallery] }
     }
@@ -274,10 +270,8 @@ struct AnswerJump: Equatable {
               s.isActive, !s.feedback, catalog.level(s.current.levelID)?.conceptIds.contains(id) == true else { return }
         user.sessions[s.id]?.draft.hinted = true
     }
-    func history(_ items: [Attempt]? = nil, scope: String = "", root: Bool = false) {
-        showLabHistory = false
-        visibleRecords = items.map { Set($0.map(\.id)) }; reviewScope = scope
-        historyID = ""; historyStreet = ""; historyConfidence = ""; historyIssue = ""
+    func history(_ items: [Attempt]? = nil, scope: HistoryFilter.Scope = .all, root: Bool = false) {
+        historyFilter = HistoryFilter(scope:scope,linked:items.map { Set($0.map(\.id)) })
         go(.history,root:root)
     }
     func draft<T>(_ key: WritableKeyPath<Draft,T>, _ value: T) {
@@ -416,15 +410,16 @@ struct AnswerJump: Equatable {
         } else { go(.play(s.id)) }
     }
     private func generate<T: Sendable>(_ work: @Sendable @escaping () throws -> T, done: @escaping (T)->Void) {
-        generation?.cancel(); let tag = UUID(); generationID = tag; busy = true
+        generation?.cancel()
+        busy = true
         generation = Task {
             let task = Task.detached(priority:.userInitiated,operation:work)
             do {
                 let value = try await withTaskCancellationHandler(operation:{ try await task.value },onCancel:{ task.cancel() })
-                guard !Task.isCancelled, generationID == tag else { return }
+                guard !Task.isCancelled else { return }
                 busy = false; done(value)
             } catch {
-                guard !Task.isCancelled, generationID == tag else { return }
+                guard !Task.isCancelled else { return }
                 busy = false; self.error = error.localizedDescription
             }
         }

@@ -30,7 +30,7 @@ private func checkedSixMaxRecord(_ session: SixMaxSession) throws -> HandHistory
     var stacks = Array(repeating: 10_000, count: 6)
     var net = 0
     var ids = Set<String>()
-    let styles = (0..<6).map { session.style(at: $0) }
+    let profiles = (0..<6).map { session.profile(at: $0) }
     let deltas = [-9_950, 50, -50, 0, 0, 0, 0, 50]
     for i in deltas.indices {
         if i > 0 { try session.next(seed: UInt32(90 + i)) }
@@ -45,7 +45,7 @@ private func checkedSixMaxRecord(_ session: SixMaxSession) throws -> HandHistory
             let position = (player + 6 - i % 6) % 6
             #expect(session.seat(for: player) == position)
             #expect(session.player(at: position) == player)
-            #expect(session.style(at: position) == styles[player])
+            #expect(session.profile(at: position) == profiles[player])
         }
         #expect(session.record() == nil)
         if i == 0 {

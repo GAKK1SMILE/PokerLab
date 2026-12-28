@@ -26,9 +26,7 @@ extension Workshop {
             "若 BB 跟入，翻牌底池 = 2 × \(fmt(open)) + 0.5 = \(bb(total))。BB 翻后应先行动。","可查出 \(correct.isEmpty ? "没有记录错误" : correct.joined(separator:"、"))。弃牌无需亮牌，未知金额不能凭空补入。"
         ])
     }
-}
 
-extension Workshop {
     mutating func wholeHands() throws {
         switch id {
         case "F201": try fullLine()
@@ -86,6 +84,7 @@ extension Workshop {
             q.action("比较两条线",["过牌","推注"],[tree.check,tree.bet],model:"翻牌四次加注池")
             q.explain("先还原 4-bet 账本，再按对手跟推概率更新权益","低 SPR 时一定要推","只用原始范围权益去算推注",["双盲中只有 BB 的 1 BB 是额外死钱。翻牌底池 \(bb(p))，后手 \(bb(shove))。"]+treeSteps(tree))
         case "F206": try threeModels()
+        case "F207": try diagnoseHistory()
         case "F208": try blindAudit()
         default: throw LabError(id)
         }

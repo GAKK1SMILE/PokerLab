@@ -29,7 +29,7 @@ public struct ActionLedger: Sendable {
     public private(set) var contributions = [0.0,0,0,0,0.5,1.0]
     public private(set) var folded = Set<Int>()
     public private(set) var previousFullRaise = 1.0
-    public private(set) var queue = Array(0...5)
+    public private(set) var queue = [Int]()
     public private(set) var refunds = [Double](repeating:0,count:6)
     public let stacks: [Double]
     private var acted = Set<Int>()
@@ -82,7 +82,6 @@ public struct ActionLedger: Sendable {
         guard let i = queue.first else { throw LabError("牌局下注已结束，不能再添加行动") }
         guard a.street == street else { throw LabError("仍应处于\(Cards.street(street))，请检查漏记或多记的行动") }
         guard a.position == Self.seats[i] else { throw LabError("顺序不符，此处应由 \(Self.seats[i]) 行动") }
-        guard a.kind != .unknown else { throw LabError("动作未知，保留记录，暂停推算后续金额") }
         let oldHigh = high, old = contributions[i], cap = maxRaiseTo
         var target = old
         switch a.kind {
@@ -101,7 +100,7 @@ public struct ActionLedger: Sendable {
             guard n >= minRaiseTo-epsilon || abs(n-cap)<epsilon else { throw LabError("未达到最小完整加注额，且没有全下") }
             target = n
         case .allIn: target = cap
-        case .unknown: return
+        case .unknown: throw LabError("动作未知，保留记录，暂停推算后续金额")
         }
         let increased = target > oldHigh+epsilon
         if increased && !canRaise { throw LabError("本轮未重开加注权，或没有能响应的玩家") }
@@ -112,23 +111,23 @@ public struct ActionLedger: Sendable {
             if target-oldHigh >= previousFullRaise-epsilon { previousFullRaise = target-oldHigh }
             queue = (1..<6).map { (i+$0)%6 }.filter { !folded.contains($0) && left($0)>epsilon }
         }
-        let withChips = active.filter { left($0) > epsilon }
-        if active.count <= 1 { queue = [] }
-        if withChips.count <= 1 { queue = queue.filter { contributions[$0]+epsilon < high } }
-        if queue.isEmpty {
-            if street == 5 || active.count <= 1 || withChips.count <= 1 {
-                // The largest unmatched investment is not a separate pot.
-                let sorted = paid.indices.sorted { paid[$0] > paid[$1] }
-                let winner = sorted[0], excess = paid[winner]-paid[sorted[1]]
-                if excess > epsilon {
-                    refunds[winner] += excess; paid[winner] -= excess
-                    contributions[winner] = max(0,contributions[winner]-excess)
-                }
-            } else {
-                street = street == 0 ? 3 : street+1
-                contributions = Array(repeating:0,count:6); previousFullRaise = 1; acted = []
-                queue = [4,5,0,1,2,3].filter { withChips.contains($0) }
-            }
+        let remaining = active
+        let withChips = remaining.filter { left($0) > epsilon }
+        if remaining.count == 1 { queue = [] }
+        else if withChips.count <= 1 { queue = queue.filter { contributions[$0]+epsilon < high } }
+        guard queue.isEmpty else { return }
+        if street < 5 && withChips.count > 1 {
+            street = street == 0 ? 3 : street+1
+            contributions = Array(repeating:0,count:6); previousFullRaise = 1; acted = []
+            queue = [4,5,0,1,2,3].filter { withChips.contains($0) }
+            return
+        }
+        // The largest unmatched investment is not a separate pot.
+        let sorted = paid.indices.sorted { paid[$0] > paid[$1] }
+        let winner = sorted[0], excess = paid[winner]-paid[sorted[1]]
+        if excess > epsilon {
+            refunds[winner] += excess; paid[winner] -= excess
+            contributions[winner] = max(0,contributions[winner]-excess)
         }
     }
 }

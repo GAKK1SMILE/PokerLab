@@ -2,27 +2,7 @@ import Content
 import PokerCore
 import Foundation
 
-public struct Diagnostic: Sendable {
-    public let options: [String], correct: String
-    public init(route: String) {
-        let choices: [String]
-        switch route {
-        case "R01": choices = ["只计一次，未知牌分母减少两张","按两个牌型计两次，分母不变","重叠牌不计，分母减一"]
-        case "R02": choices = ["盲注留在底池，跟注补差，超出匹配额的部分退回","跟注时再交一次盲注","超出匹配的投入进入主池"]
-        case "R03": choices = ["权重是合法组合数乘参与率","每一格都代表同样多的手牌","半频率只能按整格估计"]
-        case "R04": choices = ["盲位提高待匹配额会让原跟注者重新作决定","任一盲位跟注都重开加注权","所有盲位都弃牌会重新轮到跟注者"]
-        case "R05": choices = ["还需位置、各尺度的响应与后续支付","平均权益高的一方一定下大注","强牌多的一方一定全范围下注"]
-        case "R06": choices = ["前一街行动对各个组合的筛选不同","转牌相同就共用一份范围","前一街过牌完全不携带信息"]
-        case "R07": choices = ["还需匹配节点和所有合法动作的 EV","5% 等价于损失 95% 底池","选高频动作就不会损失收益"]
-        case "R08": choices = ["全部下注、价值权重、空气候选总量","所有发到的牌、所有下注、价值权重","三个比例都除以价值手数"]
-        case "R09": choices = ["频率相同，5 次机会的区间更宽","比例相同，判断信心应相同","越少样本越能代表稳定策略"]
-        default: choices = ["先复原可见历史，只比较同口径动作，标出缺口","先看最后输赢再选关键街道","按结果推断对手当时的完整范围"]
-        }
-        var random = DealRandom(UInt32(route.utf8.reduce(11) { $0*7+Int($1) }))
-        correct = choices[0]; options = random.shuffle(choices)
-    }
-}
-
+// Recreate integrated exercises from previously saved sessions.
 public extension Generator {
     static func capstone(_ route: Route, catalog: Catalog, seed: UInt32, variant: Bool = false) throws -> Exercise {
         let targets = ["R01":"A103","R02":"F107","R03":"B103","R04":"B306","R05":"C104","R06":"C305","R07":"D307","R08":"D206","R09":"E108","R10":"F207"]
@@ -44,8 +24,7 @@ extension Workshop {
     mutating func routeCase(_ route: String) throws {
         switch route {
         case "R01":
-            try drawUnion(frozen:true)
-            q.fields = []; q.dead = []
+            dealComboDraw()
             let visible = q.hero+q.board
             let hand = cards(3,excluding:visible)
             q.other = [hand[0],hand[v ? 2 : 1]]
@@ -138,9 +117,7 @@ extension Workshop {
         default: throw LabError("未知路线")
         }
     }
-}
 
-extension Workshop {
     mutating func routeFlop() throws {
         q.board = unpaired(3)
         let deck = cards(12,excluding:q.board)

@@ -10,7 +10,7 @@ struct SixMaxDock: View {
     @State private var showLog = false
     let width: CGFloat, windowHeight: CGFloat
     static func height(_ zoom: CGFloat) -> CGFloat { 54 + 50 * zoom }
-    var compact: Bool { width < 690 + 260 * zoom }
+    var compact: Bool { !SixMaxTable.showsSidebar(width,zoom) }
 
     var body: some View {
         VStack(spacing:0) {
@@ -36,9 +36,9 @@ struct SixMaxDock: View {
             }
             Spacer(minLength:0)
             if let live = model.liveReview, live.report != nil {
-                SixMaxLiveFeedback(analysis:live,open:model.openReport)
+                SixMaxFeedback(analysis:live,live:true,open:model.openReport)
             } else if let analysis = model.analysis, model.replayStep == nil {
-                SixMaxTakeaway(analysis:analysis,open:model.openReport)
+                SixMaxFeedback(analysis:analysis,live:false,open:model.openReport)
             } else if let analysis = model.analysis, let i = analysis.report?.decisions.firstIndex(where:{ $0.id == game.hand.actions.count && $0.spot.street == game.hand.street }) {
                 Button("本步点评 ↗") { model.openReport(i) }.block(.link,small:true)
             }

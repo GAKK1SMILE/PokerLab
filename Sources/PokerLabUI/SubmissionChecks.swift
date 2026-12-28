@@ -7,7 +7,7 @@ import PokerCore
 /// Interacts with the same Workspace methods as a normal window. Only
 /// the isolated in-memory inspection run invokes this harness.
 @MainActor enum SubmissionChecks {
-    static func run(_ app:Workspace,capture:(String,Int,Int) async throws->Void) async throws {
+    static func run(_ app:Workspace,capture:WindowCapture) async throws {
         func show(_ code:String,_ seed:UInt32 = 812,transfer:Bool = false) throws -> Session {
             guard let level = app.catalog.level(code) else { throw LabError(code) }
             let q = try Generator.make(level,catalog:app.catalog,seed:seed,transfer:transfer)
@@ -77,8 +77,6 @@ import PokerCore
         let empty = try show("A103")
         guard empty.current.fields[0].allowsEmpty else { throw LabError("未保留空集选项") }
         try await capture("submit-empty",1232,800)
-        let old = UserDefaults.standard.object(forKey:"PL.zoom")
-        defer { UserDefaults.standard.set(old,forKey:"PL.zoom") }
         UserDefaults.standard.set(1.35,forKey:"PL.zoom")
         let narrow = try show("A101",3017682279,transfer:true)
         app.answer(1,["对手赢"]); app.answer(2,["对手赢"])

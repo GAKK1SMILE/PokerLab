@@ -47,6 +47,46 @@ public struct SixMaxTurn: Sendable {
     }
 }
 
+extension SixMaxTurn {
+    func validate(_ move: SixMaxMove) throws {
+        guard available.contains(move.kind) else { throw LabError("当前不能执行此行动") }
+        if move.kind.usesAmount {
+            guard let to = move.to, to >= minRaiseTo, to <= maxRaiseTo else {
+                throw LabError("请在本轮允许的范围内填写下注总额")
+            }
+        } else if move.to != nil { throw LabError("该行动无需填写金额") }
+    }
+
+    func total(_ move: SixMaxMove) -> Int {
+        switch move.kind {
+        case .allIn: return maxRaiseTo
+        case .call: return contributions[seat] + cost
+        default: return move.to ?? contributions[seat]
+        }
+    }
+
+    /// An all-in call is not a raise. Use the same label for the live and saved decision.
+    func reviewMove(_ move: SixMaxMove) -> SixMaxMove {
+        if move.kind.usesAmount && move.to == maxRaiseTo { return SixMaxMove(.allIn) }
+        if move.kind == .allIn && cost == stacks[seat] { return SixMaxMove(.call) }
+        return move
+    }
+}
+
+/// Project the same ledger for live play, archived hands and hypothetical branches.
+extension ActionLedger {
+    static func chips(_ bb: Double) -> Int { Int((bb * 100).rounded()) }
+
+    func tableTurn(_ seat: Int, hole: [Int], board: [Int], history: [HandAction]) -> SixMaxTurn {
+        SixMaxTurn(seat:seat, hole:hole, board:board,
+                   stacks:stacks.indices.map { Self.chips(stacks[$0]-paid[$0]) },
+                   contributions:contributions.map(Self.chips), folded:folded,
+                   pot:Self.chips(pot), cost:Self.chips(cost),
+                   minRaiseTo:Self.chips(minRaiseTo), maxRaiseTo:Self.chips(maxRaiseTo),
+                   available:available, actions:history)
+    }
+}
+
 public struct SixMaxEvent: Sendable {
     public let seat: Int
     public let street: Int

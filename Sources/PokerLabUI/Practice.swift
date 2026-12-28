@@ -147,10 +147,10 @@ struct PlayPage: View {
                 }
             } side: {
                 if s.feedback {
-                    Resolution(q:q,record:s.recordIDs.last.flatMap { app.user.attempts[$0] }).entrance(.feedback).id("answers")
+                    Resolution(q:q,record:s.recordIDs.last.flatMap { app.user.attempts[$0] }).entrance(.feedback).id(ScrollTarget.answers.rawValue)
                 } else if s.draft.frame < q.maximumFrame {
                     VStack(alignment:.leading,spacing:14) { Subhead("先还原行动过程"); Text("用左右方向键逐步查看，到达决策点后作答。").reading() }
-                } else { form.id("answers") }
+                } else { form.id(ScrollTarget.answers.rawValue) }
             }
         }.confirmationDialog("放弃本轮挑战？已提交的记录会保留，本轮不计星级。",isPresented:$abandon) {
             Button("放弃本轮",role:.destructive) { app.end(s,abandon:true) }

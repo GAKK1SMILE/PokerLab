@@ -74,7 +74,7 @@ struct MainBar: View {
                     }
                     Section("回顾") {
                         Button("复盘与记录") { app.history() }
-                        Button("复习列表") { app.history(scope:"复习") }
+                        Button("复习列表") { app.history(scope:.review) }
                         Button("学习进度") { app.go(.progress) }
                         Button("个人牌谱") { app.go(.hands) }
                     }

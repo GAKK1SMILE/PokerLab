@@ -113,11 +113,19 @@ extension Workshop {
             let rest = Cards.pairs(Cards.remaining(raw+[z+ss[2]*13])).filter { !fixed.contains($0) }
             let choices = r.shuffle(Array(fixed.dropFirst(t ? 1 : 0))+r.sample(rest,4))
             q.condition = "防守范围包括下列手牌。去掉与翻牌冲突的组合，按最佳五张分类。"
-            let types = try choices.map { c in c.conflicts(q.board) ? -1 : try Rank.evaluate(c.cards+q.board)/1_000_000 }
-            for value in [3,6,7] { q.pick(Cards.categories[value],choices.map(\.text),choices.indices.filter { types[$0] == value }.map { choices[$0].text }) }
+            let groups = try Dictionary(grouping:choices) { hand in
+                hand.conflicts(q.board) ? -1 : try Rank.evaluate(hand.cards+q.board)/1_000_000
+            }
+            let options = choices.map(\.text)
+            var counts = [String]()
+            for category in [3,6,7] {
+                let label = Cards.categories[category], matches = groups[category] ?? []
+                q.pick(label,options,matches.map(\.text))
+                counts.append("\(label) \(matches.count) 组")
+            }
             q.explain("公对与底牌合并后按最佳牌型互斥分类","只要持有公对同点数就都归三条","葫芦与三条重复计入范围",[
-                "先排除 \(types.filter { $0 < 0 }.count) 组冲突。公对两张同点数底牌组成四条，一张加另一对可组成葫芦。",
-                [3,6,7].map { v in Cards.categories[v]+" "+String(types.filter { $0 == v }.count)+" 组" }.joined(separator:"，")+"。"
+                "先排除 \(groups[-1]?.count ?? 0) 组冲突。公对两张同点数底牌组成四条，一张加另一对可组成葫芦。",
+                counts.joined(separator:"，")+"。"
             ])
         case "C107":
             let suits = r.shuffle([0,1,2,3]), ranks = r.shuffle([0,2,4,7,10]).map { $0+Int(q.seed%3) }

@@ -1,7 +1,10 @@
 import PokerCore
 
 extension Workshop {
-    mutating func drawUnion(frozen: Bool = false) throws {
+    /// Always sample dead cards to preserve the seeded sequence, even for
+    /// lessons that reuse the draw without revealing any dead cards.
+    @discardableResult
+    mutating func dealComboDraw(varyBoard: Bool = false) -> [Int] {
         let patterns = [[0,1,3,4,7],[0,1,2,3,7],[0,2,3,4,6],[0,3,4,5,6]]
         let shape = r.pick(t ? [patterns[2],patterns[3]] : patterns)
         let low = r.int(0...(12-shape.max()!))
@@ -10,8 +13,12 @@ extension Workshop {
         q.hero = Array(suited.prefix(2))
         let original = [suited[2],suited[3],ranks[4]+13*suits[1]]
         let replacement = ranks[3]+13*suits[2]
-        q.board = [original[0],v && !frozen ? replacement : original[1],original[2]]
-        q.dead = cards(t ? 3 : r.int(0...1),excluding:q.hero+original+[replacement])
+        q.board = [original[0],varyBoard ? replacement : original[1],original[2]]
+        return cards(t ? 3 : r.int(0...1),excluding:q.hero+original+[replacement])
+    }
+
+    private mutating func drawUnion() throws {
+        q.dead = dealComboDraw(varyBoard:v)
         let known = q.hero+q.board
         let (straight,flush) = try Rank.outs(known,dead:q.dead)
         let outs = straight.union(flush), overlap = straight.intersection(flush)
@@ -24,9 +31,7 @@ extension Workshop {
             "下一张命中率 \(outs.count)/\(47-q.dead.count) = \(pct(Double(outs.count)/Double(47-q.dead.count)))。成牌后仍可能被反超。"
         ],hint:"先列出能补齐五个连续点数的牌，再逐张圈出同花补牌。")
     }
-}
 
-extension Workshop {
     mutating func handSkills() throws {
         switch id {
         case "A101":
@@ -70,6 +75,7 @@ extension Workshop {
             q.explain("只扣除已知牌和亮出的死牌","暗牌已发出就要直接扣掉","死牌也可以重新发出",[
                 "手牌 \(q.hero.count)，公共牌 \(stage)，亮出 \(q.other.count)，死牌 \(dead)。","52 − \(known.count) = \(52-known.count)。暗牌位置未知，不改变边际分母。"
             ])
+        case "A103": try drawUnion()
         case "A104":
             let d = cards(5)
             q.hero = Array(d.prefix(2)); q.board = Array(d.suffix(3))

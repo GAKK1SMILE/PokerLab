@@ -50,17 +50,12 @@ import PokerCore
     /// local explanation is available before the next screen redraw.
     func played(_ action:SixMaxMove,turn:SixMaxTurn,starting:[Int],profiles:[SixMaxProfile]) {
         do {
-            let reserved = pending
-            pending = nil
-            let spot: SixMaxSpot
-            if let reserved, reserved.spot.index == turn.actions.count { spot = reserved.spot }
-            else {
-                reserved?.task.cancel()
-                spot = try SixMaxSpot.pending(turn,startingStacks:starting,profiles:profiles)
-            }
+            if pending?.spot.index != turn.actions.count { cancelPreparation() }
+            let spot = try pending?.spot ?? SixMaxSpot.pending(turn,startingStacks:starting,profiles:profiles)
             let observed = try spot.choosing(action)
             put(try SixMaxComment(instant:observed))
-            calculate(observed,using:reserved?.spot.index == observed.index ? reserved?.task : nil)
+            calculate(observed,using:pending?.task)
+            pending = nil
         } catch { issue = error.localizedDescription }
     }
 
@@ -70,14 +65,10 @@ import PokerCore
         cancelPreparation()
         do {
             let full = try input()
-            var summaries = [SixMaxComment]()
-            for spot in full.decisions {
-                if let existing = report?.decisions.first(where:{ $0.id == spot.index }) {
-                    summaries.append(existing)
-                } else {
-                    summaries.append(try SixMaxComment(instant:spot))
-                    queue.append(spot)
-                }
+            let summaries = try full.decisions.map { spot in
+                if let existing = report?.decisions.first(where:{ $0.id == spot.index }) { return existing }
+                queue.append(spot)
+                return try SixMaxComment(instant:spot)
             }
             report = SixMaxReport(decisions:summaries,walk:full.walk)
             schedule()

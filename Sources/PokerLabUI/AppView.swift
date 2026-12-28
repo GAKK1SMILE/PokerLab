@@ -46,7 +46,6 @@ public struct PokerLabWindow: View {
 struct Shell: View {
     @EnvironmentObject var app: Workspace
     @EnvironmentObject private var table: TableModel
-    @AppStorage("PL.zoom") var zoom = 1.0
     @Environment(\.pokerMotion) var motion
     @FocusState private var focus: Bool
     var atTable: Bool { app.page == .lab && app.selectedLab == .sixMax }
@@ -63,17 +62,16 @@ struct Shell: View {
                         }.frame(width:width,alignment:.leading)
                             .padding(.top,app.page == .gallery ? 0 : 14).padding(.bottom,atTable ? 0 : 32)
                             .frame(maxWidth:.infinity,alignment:.top)
-                            .id("pageTop")
+                            .id(ScrollTarget.top.rawValue)
                     }.coordinateSpace(name:"poker-content").id(app.page)
                     .scrollPosition(id:scrollID,anchor:.top)
                     .onChange(of:app.session?.submissionID) { old,new in
-                        if old != nil && new != nil { reader.scrollTo("pageTop",anchor:.top) }
+                        if old != nil && new != nil { reader.scrollTo(ScrollTarget.top.rawValue,anchor:.top) }
                     }
                     .onChange(of:app.session?.feedback) { before,now in
-                        if before == false && now == true { reader.scrollTo("pageTop",anchor:.top) }
+                        if before == false && now == true { reader.scrollTo(ScrollTarget.top.rawValue,anchor:.top) }
                     }
-                    .onChange(of:app.selectedLab) { _,_ in if app.page == .lab { reader.scrollTo("pageTop",anchor:.top) } }
-                    .onChange(of:app.scrollToken) { _,_ in reader.scrollTo("pageTop",anchor:.top) }
+                    .onChange(of:app.selectedLab) { _,_ in if app.page == .lab { reader.scrollTo(ScrollTarget.top.rawValue,anchor:.top) } }
                     .onChange(of:app.answerJump) { _,jump in
                         guard let jump, app.session?.submissionID == jump.token else { return }
                         withAnimation(motion ? .easeInOut(duration:0.22) : nil) {
@@ -85,20 +83,18 @@ struct Shell: View {
                             reader.scrollTo(jump.target,anchor:anchor)
                         }
                     }
-                    .onChange(of:app.answerToken) { _,_ in
-                        withAnimation(motion ? .easeInOut(duration:0.24) : nil) { reader.scrollTo("answers",anchor:.top) }
-                    }
-                    .onChange(of:app.polarToken) { _,_ in reader.scrollTo("polar",anchor:.top) }
-                    .onChange(of:app.derivationToken) { _,_ in reader.scrollTo("derivation",anchor:.top) }
-                    .onChange(of:app.runoutToken) { _,_ in
-                        withAnimation(motion ? .easeInOut(duration:0.25) : nil) { reader.scrollTo("runouts",anchor:.top) }
+                    .onReceive(app.scroll) { target in
+                        let animated = motion && (target == .answers || target == .runouts)
+                        withAnimation(animated ? .easeInOut(duration:0.25) : nil) {
+                            reader.scrollTo(target.rawValue,anchor:.top)
+                        }
                     }
                     .onChange(of:table.expanded) { _,open in
                         if open && app.page == .lab && app.selectedLab == .deal && !table.concealed {
-                            withAnimation(motion ? .easeInOut(duration:0.27) : nil) { reader.scrollTo("derivation",anchor:.top) }
+                            withAnimation(motion ? .easeInOut(duration:0.27) : nil) { reader.scrollTo(ScrollTarget.derivation.rawValue,anchor:.top) }
                         }
                     }
-                    .onChange(of:app.table.deal.board) { _,_ in if app.page == .lab { reader.scrollTo("pageTop",anchor:.top) } }
+                    .onChange(of:app.table.deal.board) { _,_ in if app.page == .lab { reader.scrollTo(ScrollTarget.top.rawValue,anchor:.top) } }
                 }
                 if atTable { SixMaxDock(model:app.sixMax,width:width,windowHeight:geo.size.height) }
                 if app.page == .mix { MixDock().frame(width:width) }
@@ -160,12 +156,11 @@ struct Shell: View {
         case .mix: MixBuilder(width:w)
         case .search: LibrarySearch(width:w)
         case .level(let id): if let l = app.catalog.level(id) { LevelPage(l:l,width:w,height:h) }
-        case .play(let id):
+        case .play(let id), .report(let id):
             if let s = app.user.sessions[id] {
-                if s.isActive { PlayPage(s:s,width:w).id(s.submissionID) }
-                else { ReportPage(s:s,width:w) }
+                if s.isActive && app.page == .play(id) { PlayPage(s:s,width:w).id(s.submissionID) }
+                else { ReportPage(s:s) }
             }
-        case .report(let id): if let s = app.user.sessions[id] { ReportPage(s:s,width:w) }
         case .progress: ProgressPage(width:w)
         case .history: HistoryPage(width:w)
         case .record(let id): if let a = app.user.attempts[id], app.user.reviewable(a) { RecordPage(a:a,width:w) }
@@ -213,7 +208,7 @@ struct Shell: View {
         }
         if e.key == .space {
             switch app.page {
-            case .level,.record: app.expansionToken += 1; return .handled
+            case .level,.record: app.expand.send(); return .handled
             default: break
             }
         }

@@ -2,35 +2,6 @@ import SwiftUI
 import Content
 import Training
 
-/// Advanced filters are scoped to custom mixed practice. The course itself
-/// always follows the current topic in catalog order.
-struct DirectoryTitle<Actions:View>: View {
-    let title: String, count: String, prompt: String
-    @Binding var query: String
-    var auto: Bool = false
-    @ViewBuilder var actions: ()->Actions
-    var body: some View {
-        ViewThatFits(in:.horizontal) {
-            HStack(spacing:22) {
-                label
-                Spacer(minLength:8)
-                SearchBox(prompt:prompt,query:$query,auto:auto).frame(width:350)
-                actions().fixedSize()
-            }
-            VStack(alignment:.leading,spacing:13) {
-                HStack { label; Spacer(); actions() }
-                SearchBox(prompt:prompt,query:$query,auto:auto)
-            }
-        }
-    }
-    private var label: some View {
-        HStack(alignment:.firstTextBaseline,spacing:14) {
-            Heading(title)
-            Caption(count)
-        }.fixedSize()
-    }
-}
-
 struct FilterMenu: View {
     let label: String
     @Binding var value: String
@@ -58,28 +29,7 @@ struct FilterMenu: View {
     }
 }
 
-struct SavedFilter: View {
-    @Binding var selected: Bool
-    var body: some View {
-        Button { selected.toggle() } label: {
-            HStack(spacing:6) {
-                Image(systemName:selected ? "bookmark.fill" : "bookmark")
-                Text("只看收藏")
-            }.fixedSize()
-        }
-        .block(selected ? .link : .muted,small:true)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-struct AreaMenu: View {
-    @EnvironmentObject private var app: Workspace
-    @Binding var area: String
-    var body: some View {
-        FilterMenu("全部训练区",$area,app.catalog.areas.map { ($0.id,$0.title) })
-    }
-}
-
-struct AreaIndex: View {
+private struct AreaIndex: View {
     @EnvironmentObject private var app: Workspace
     @Binding var selected: String
     @AppStorage("PL.zoom") private var zoom = 1.0
@@ -136,7 +86,7 @@ struct AreaIndex: View {
     }
 }
 
-struct DirectoryBody<Body:View>: View {
+private struct MixLayout<Body:View>: View {
     @EnvironmentObject private var app: Workspace
     private var hover: LessonHover { app.lessonHover }
     @AppStorage("PL.zoom") private var zoom = 1.0
@@ -242,16 +192,11 @@ struct MixBuilder: View {
         let matches = items
         let detail = width / zoom >= 705
         VStack(alignment:.leading,spacing:21) {
-            DirectoryTitle(title:"自选混练",count:"\(matches.count) / \(app.catalog.levels.count)",prompt:"搜索关卡、技能、手牌或编号",query:$app.listing.query) {
-                Button("选择当前结果") {
-                    for l in matches where !app.mixIDs.contains(l.id) { app.mixIDs.append(l.id) }
-                }.block(.link,small:true).disabled(matches.isEmpty)
-                Button("清空") { app.mixIDs = []; app.preference = [] }.block(.muted,small:true).disabled(app.mixIDs.isEmpty)
-            }
+            header(matches)
             Text("点选关卡，按顺序轮流练习。点「1×」可增加该关的出题频率。混练不改变星级。")
                 .type(14).foregroundStyle(Color.quiet).lineSpacing(4)
             Hairline()
-            DirectoryBody(width:width,area:area) { compact in
+            MixLayout(width:width,area:area) { compact in
                 VStack(alignment:.leading,spacing:15) {
                     filters(compact)
                     if matches.isEmpty {
@@ -271,6 +216,27 @@ struct MixBuilder: View {
             }
         }
     }
+    private func header(_ matches:[Level]) -> some View {
+        let label = HStack(alignment:.firstTextBaseline,spacing:14) {
+            Heading("自选混练")
+            Caption("\(matches.count) / \(app.catalog.levels.count)")
+        }.fixedSize()
+        let search = SearchBox(prompt:"搜索关卡、技能、手牌或编号",query:$app.listing.query)
+        let actions = HStack {
+            Button("选择当前结果") {
+                let selected = Set(app.mixIDs)
+                app.mixIDs += matches.map(\.id).filter { !selected.contains($0) }
+            }.block(.link,small:true).disabled(matches.isEmpty)
+            Button("清空") { app.mixIDs = []; app.preference = [] }.block(.muted,small:true).disabled(app.mixIDs.isEmpty)
+        }
+        return ViewThatFits(in:.horizontal) {
+            HStack(spacing:22) { label; Spacer(minLength:8); search.frame(width:350); actions.fixedSize() }
+            VStack(alignment:.leading,spacing:13) {
+                HStack { label; Spacer(); actions }
+                search
+            }
+        }
+    }
     private func filters(_ compact: Bool) -> some View {
         let topics = app.catalog.modules.filter { app.listing.area == "" || $0.areaId == app.listing.area }
         let topicSelection = Binding(get:{ app.listing.module },set:{ name in
@@ -278,12 +244,18 @@ struct MixBuilder: View {
             if let topic = topics.first(where: { $0.id == name }) { app.listing.area = topic.areaId }
         })
         return Flow(spacing:21,line:5) {
-            if compact { AreaMenu(area:area) }
+            if compact { FilterMenu("全部训练区",area,app.catalog.areas.map { ($0.id,$0.title) }) }
             FilterMenu("全部专题",topicSelection,topics.map { ($0.id,$0.id+" · "+$0.title) })
             FilterMenu("全部街道",$app.listing.street,values:["翻前","翻牌","转牌","河牌","跨街"])
             FilterMenu("全部难度",difficulty,(1...4).map { (String($0),app.catalog.difficultyLegend[String($0)] ?? "") })
             FilterMenu("学习状态",$app.listing.state,values:["未练","已练","已通关","稳定"])
-            SavedFilter(selected:$app.listing.favorites)
+            let saved = app.listing.favorites
+            Button { app.listing.favorites.toggle() } label: {
+                HStack(spacing:6) {
+                    Image(systemName:saved ? "bookmark.fill" : "bookmark")
+                    Text("只看收藏")
+                }.fixedSize()
+            }.block(saved ? .link : .muted,small:true).accessibilityAddTraits(saved ? .isSelected : [])
             if app.listing.active { Button("重置") { app.listing = Listing() }.block(.link,small:true) }
         }
     }

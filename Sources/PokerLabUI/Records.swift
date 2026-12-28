@@ -6,9 +6,7 @@ import PokerCore
 struct ReportPage: View {
     @EnvironmentObject var app: Workspace
     @State private var explanations: Set<String> = []
-    @AppStorage("PL.zoom") private var zoom = 1.0
     let s: Session
-    let width: CGFloat
     var body: some View {
         let rows = app.user.priority(s)
         let stars = Stars(rows)
@@ -184,41 +182,40 @@ struct AttemptLine: View {
     }
 }
 
+struct HistoryFilter {
+    enum Scope: String {
+        case all = "全部训练", review = "待复习", flagged = "已标记", lab = "随机牌局"
+    }
+    var scope: Scope = .all
+    var linked: Set<String>?
+    var level = "", street = "", confidence = "", issue = ""
+
+    var title: String { linked == nil ? scope.rawValue : "关联记录" }
+    var hasCriteria: Bool { !level.isEmpty || !street.isEmpty || !confidence.isEmpty || !issue.isEmpty }
+    func matches(_ a:Attempt) -> Bool {
+        (linked?.contains(a.id) ?? true) && (scope != .flagged || a.draft.flagged) &&
+        (level.isEmpty || level == a.levelID) && (street.isEmpty || street == a.problem.street) &&
+        (confidence.isEmpty || confidence == a.draft.confidence.rawValue) && (issue.isEmpty || issue == a.issue)
+    }
+}
+
 struct HistoryPage: View {
     @EnvironmentObject var app: Workspace
     @AppStorage("PL.zoom") private var zoom = 1.0
     let width: CGFloat
-    var filtered: [Attempt] {
-        let items = app.visibleAttempts.filter { a in
-            if let keys = app.visibleRecords, !keys.contains(a.id) { return false }
-            if app.reviewScope == "复习" && app.user.review[a.id] == nil { return false }
-            if app.reviewScope == "标记" && !a.draft.flagged { return false }
-            if !app.historyID.isEmpty && app.historyID != a.levelID { return false }
-            if !app.historyStreet.isEmpty && app.historyStreet != a.problem.street { return false }
-            if !app.historyConfidence.isEmpty && app.historyConfidence != a.draft.confidence.rawValue { return false }
-            if !app.historyIssue.isEmpty && app.historyIssue != a.issue { return false }
-            return true
-        }
-        if app.user.spaced && app.reviewScope == "复习" {
-            return items.sorted { (app.user.review[$0.id]?.due ?? .distantFuture) < (app.user.review[$1.id]?.due ?? .distantFuture) }
-        }
-        return items
-    }
-    private var title: String {
-        if app.showLabHistory { return "随机牌局" }
-        if app.visibleRecords != nil { return "关联记录" }
-        if app.reviewScope == "复习" { return "待复习" }
-        if app.reviewScope == "标记" { return "已标记" }
-        return "全部训练"
-    }
-    private var hasFilter: Bool {
-        !app.historyID.isEmpty || !app.historyStreet.isEmpty || !app.historyConfidence.isEmpty || !app.historyIssue.isEmpty
+    private var filter: HistoryFilter { app.historyFilter }
+    private var reviewing: Bool { filter.scope == .review }
+    private var wide: Bool { width/zoom >= 865 }
+    private var filtered: [Attempt] {
+        let items = app.visibleAttempts.filter { filter.matches($0) && (!reviewing || app.user.review[$0.id] != nil) }
+        guard app.user.spaced && reviewing else { return items }
+        return items.sorted { (app.user.review[$0.id]?.due ?? .distantFuture) < (app.user.review[$1.id]?.due ?? .distantFuture) }
     }
     private func clearFilters() {
-        app.historyID = ""; app.historyStreet = ""; app.historyConfidence = ""; app.historyIssue = ""
+        app.historyFilter = HistoryFilter(scope:filter.scope,linked:filter.linked)
     }
     var body: some View {
-        if width/zoom >= 865 {
+        if wide {
             HStack(alignment:.top,spacing:26) {
                 VStack(alignment:.leading,spacing:6) {
                     Caption("记录类型").padding(.leading,10).padding(.bottom,9)
@@ -238,23 +235,20 @@ struct HistoryPage: View {
     }
     @ViewBuilder private var choices: some View {
         let all = app.visibleAttempts
-        choice("全部训练",scope:"",icon:"list.bullet",count:all.count)
-        choice("待复习",scope:"复习",icon:"arrow.counterclockwise",count:all.filter { app.user.review[$0.id] != nil }.count)
-        choice("已标记",scope:"标记",icon:"flag",count:all.filter(\.draft.flagged).count)
-        choice("随机牌局",scope:"随机",icon:"suit.spade",count:app.user.lab.count)
+        choice(.all,icon:"list.bullet",count:all.count)
+        choice(.review,icon:"arrow.counterclockwise",count:all.filter { app.user.review[$0.id] != nil }.count)
+        choice(.flagged,icon:"flag",count:all.filter(\.draft.flagged).count)
+        choice(.lab,icon:"suit.spade",count:app.user.lab.count)
     }
-    private func choice(_ name:String,scope:String,icon:String,count:Int) -> some View {
-        let selected = name == title, wide = width/zoom >= 865
+    private func choice(_ scope:HistoryFilter.Scope,icon:String,count:Int) -> some View {
+        let selected = filter.scope == scope && filter.linked == nil
         return Button {
-            app.showLabHistory = scope == "随机"
-            app.reviewScope = app.showLabHistory ? "" : scope
-            app.visibleRecords = nil
-            clearFilters()
+            app.historyFilter = HistoryFilter(scope:scope)
             app.scrollToStart()
         } label: {
             HStack(spacing:10) {
                 Image(systemName:icon).font(.system(size:13)).frame(width:16)
-                Text(name).type(14,selected ? .medium : .regular)
+                Text(scope.rawValue).type(14,selected ? .medium : .regular)
                 if wide { Spacer(minLength:0) }
                 Caption(String(count))
             }.padding(.vertical,10).padding(.horizontal,10)
@@ -265,40 +259,40 @@ struct HistoryPage: View {
         }.responsive().accessibilityAddTraits(selected ? .isSelected : [])
     }
     var bodyList: some View {
-        let rows = app.showLabHistory ? [] : filtered
+        let rows = filter.scope == .lab ? [] : filtered
         return VStack(alignment:.leading,spacing:16) {
             HStack(alignment:.firstTextBaseline,spacing:12) {
-                Subhead(title)
-                Caption("\(app.showLabHistory ? app.user.lab.count : rows.count) 条")
+                Subhead(filter.title)
+                Caption("\(filter.scope == .lab ? app.user.lab.count : rows.count) 条")
                 Spacer()
-                if app.visibleRecords != nil {
+                if filter.linked != nil {
                     Button("返回全部训练") { app.history() }.block(.link,small:true)
                 }
             }
-            if app.showLabHistory {
+            if filter.scope == .lab {
                 labRows
             } else {
                 let data = app.visibleAttempts
                 if !data.isEmpty {
                     Flow(spacing:19,line:6) {
-                        FilterMenu("全部技能",$app.historyID,Set(data.map(\.levelID)).sorted().map { id in
+                        FilterMenu("全部技能",$app.historyFilter.level,Set(data.map(\.levelID)).sorted().map { id in
                             (id,id+" · "+(app.catalog.level(id)?.title ?? ""))
                         })
-                        FilterMenu("全部街道",$app.historyStreet,values:["翻前","翻牌","转牌","河牌","跨街"])
-                        FilterMenu("全部信心",$app.historyConfidence,values:Confidence.allCases.map(\.rawValue))
-                        FilterMenu("全部错因",$app.historyIssue,values:Set(data.map(\.issue)).sorted())
-                        if hasFilter { Button("清除筛选") { clearFilters() }.block(.link,small:true) }
+                        FilterMenu("全部街道",$app.historyFilter.street,values:["翻前","翻牌","转牌","河牌","跨街"])
+                        FilterMenu("全部信心",$app.historyFilter.confidence,values:Confidence.allCases.map(\.rawValue))
+                        FilterMenu("全部错因",$app.historyFilter.issue,values:Set(data.map(\.issue)).sorted())
+                        if filter.hasCriteria { Button("清除筛选") { clearFilters() }.block(.link,small:true) }
                     }
                 }
-                if app.reviewScope == "复习" {
+                if reviewing {
                     Caption(app.user.spaced ? "按 1、3、7、14 天的复习日期排序。" : "错题、依据错误与低信心答对都可在这里复习。")
                 }
                 if rows.isEmpty {
                     Hairline()
-                    EmptyArea(title:hasFilter ? "没有匹配的作答" : "这里还没有记录",
-                              message:hasFilter ? "可以试着少选几个条件。" : "完成一次练习后，可在这里回到决策点，遮住结果再做一遍。",
-                              action:hasFilter ? "清除筛选" : "去选关") {
-                        if hasFilter { clearFilters() } else { app.navigate(.gallery) }
+                    EmptyArea(title:filter.hasCriteria ? "没有匹配的作答" : "这里还没有记录",
+                              message:filter.hasCriteria ? "可以试着少选几个条件。" : "完成一次练习后，可在这里回到决策点，遮住结果再做一遍。",
+                              action:filter.hasCriteria ? "清除筛选" : "去选关") {
+                        if filter.hasCriteria { clearFilters() } else { app.navigate(.gallery) }
                     }
                 } else {
                     LazyVStack(spacing:0) {
@@ -307,7 +301,7 @@ struct HistoryPage: View {
                             VStack(spacing:0) {
                                 HStack(spacing:20) {
                                     AttemptLine(a:a)
-                                    if app.reviewScope == "复习" {
+                                    if reviewing {
                                         if app.user.spaced, let item = app.user.review[a.id] { Caption(item.due.formatted(date:.numeric,time:.omitted)) }
                                         Button("移出复习") { app.user.review[a.id] = nil; app.persist() }.block(.muted,small:true)
                                     }
@@ -382,7 +376,7 @@ struct RecordPage: View {
         } side: {
             VStack(alignment:.leading,spacing:16) {
                 Fold("查看当时的答案与解析",open:$open) { Resolution(q:q,record:a) }
-                    .onChange(of:app.expansionToken) { _,_ in open.toggle() }
+                    .onReceive(app.expand) { _ in open.toggle() }
                 if !open { Text("先从原决策点出发。回放不会用后续的公共牌或实际输赢重判。").reading() }
             }
         }
@@ -405,7 +399,7 @@ struct ProgressPage: View {
                 let end = Date().formatted(date:.numeric,time:.omitted)
                 Caption("\(start) 至 \(end)　/　\(answered.count) 次作答")
                 Spacer()
-                BarAction("复习列表","arrow.counterclockwise") { app.history(scope:"复习") }
+                BarAction("复习列表","arrow.counterclockwise") { app.history(scope:.review) }
             }
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:24,alignment:.leading),count:width/zoom >= 780 ? 4 : 2),spacing:22) {
                 metric("场景首答正确率",answered.filter(\.first))

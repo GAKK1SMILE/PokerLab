@@ -26,7 +26,6 @@ public struct SixMaxSession: Sendable {
         let i = player(at: seat)
         return i == 0 ? nil : profiles[i-1]
     }
-    public func style(at seat: Int) -> SixMaxStyle? { profile(at:seat)?.preset }
 
     public mutating func setProfilesBeforeAction(_ profiles: [SixMaxProfile]) throws {
         guard hand.actions.isEmpty else { throw LabError("本手已有行动，新的打法从下一手生效") }
@@ -88,9 +87,9 @@ public struct SixMaxSession: Sendable {
         record.sixMaxProfiles = profiles
         record.id = id
         record.date = started
-        record.title = "六人桌 · 第 \(number) 手　" + Cards.show(shown[hand.hero] ?? [])
         record.position = ActionLedger.seats[hand.hero]
         record.hero = Cards.show(shown[hand.hero] ?? [])
+        record.title = "六人桌 · 第 \(number) 手　" + record.hero
         record.stack = Self.amount(hand.startingStacks[hand.hero])
         record.startingBB = Dictionary(uniqueKeysWithValues: zip(ActionLedger.seats, hand.startingStacks.map(Self.amount)))
         record.board = Cards.show(hand.board)

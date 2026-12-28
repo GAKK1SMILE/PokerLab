@@ -23,7 +23,6 @@ public struct Session: Identifiable, Codable, Hashable, Sendable {
     public var submissionID: String { id+"-"+String(index) }
     public var isActive: Bool { !ended && !abandoned }
     public var level: String { problems.first?.levelID ?? "" }
-    public var independentTarget: Int { mode == .challenge ? 5 : problems.count }
     public init(_ questions: [Exercise], mode: Mode, seed: UInt32, immediate: Bool, now: Date = Date(), id: String = UUID().uuidString) {
         self.id = id; self.mode = mode; self.seed = seed; self.problems = questions
         self.immediate = immediate; self.created = now

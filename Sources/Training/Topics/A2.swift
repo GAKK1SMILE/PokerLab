@@ -35,9 +35,12 @@ extension Workshop {
             // Use a terminating stake so display rounding cannot change the correct action.
             if abs(critical*100-(critical*100).rounded()) < 1e-8 { b = critical }
         }
-        if v && id == "A204" { range[0].weight += 2 }
+        var odds = original
+        if v && id == "A204" {
+            range[0].weight += 2
+            odds = try Odds.calculate(.init(hero:q.hero,board:q.board,range:range))
+        }
         if v && id == "C402" { b = b > p/2 ? (p*100/3).rounded()/100 : min(cap,p) }
-        let odds = try Odds.calculate(.init(hero:q.hero,board:q.board,range:range))
         let price = odds.price(pot:p,bet:b)
         q.condition = "单挑河牌，无抽水。下注前 \(bb(p))，对手下注 \(bb(b))，本街开始有效后手 \(bb(cap))。只跟或弃。"
         q.columns = ["对手底牌","相对权重"]; q.rows = range.map { [$0.text,fmt($0.weight)] }
@@ -64,9 +67,7 @@ extension Workshop {
         q.explain("平局计一半份额，跟注只扣新增投入","用胜率代替全部底池份额","把已投入的筹码再扣一次",steps+reach(price),
                   hint:"给每个组合比较最佳五张。权重乘以赢 1、平 0.5 或输 0 后相加。")
     }
-}
 
-extension Workshop {
     mutating func potMath() throws {
         switch id {
         case "A201":
@@ -75,10 +76,7 @@ extension Workshop {
             let dead = v ? 0.5 : 1.5
             let pot = first+raised+dead+paid
             q.condition = "六人桌 100 BB，0.5/1 盲注。所有未提到的前位均弃牌。你是\(v ? "大盲" : "按钮位")，轮到你首次行动。"
-            q.lines = ["\(opener) 开池到 \(bb(first))。"+(opener == "CO" ? "BTN" : "CO")+" 再加到 \(bb(raised))。"+(v ? "SB 弃牌。" : "双盲尚未行动。")]
-            if opener == "CO" && !v {
-                q.lines = ["HJ 开池到 \(bb(first))，CO 再加到 \(bb(raised))。双盲尚未行动。"]
-            }
+            q.lines = ["\(opener) 开池到 \(bb(first))。CO 再加到 \(bb(raised))。"+(v ? "SB 弃牌。" : "双盲尚未行动。")]
             q.number("行动前底池",pot)
             q.number("还需补入",raised-paid)
             q.number("你跟注后、别人行动前的底池",pot+raised-paid)
@@ -114,6 +112,7 @@ extension Workshop {
             q.explain("平局计半份底池","平局和赢都记一份","直接忽略所有平局再归一",[
                 "权益 = (\(fmt(o.counts.win)) + \(fmt(o.counts.tie))/2) ÷ \(fmt(o.counts.total)) = \(pct(o.equity))。"
             ]+reach(price))
+        case "A204": try riverChoice()
         case "A205":
             let range = try riverInput()
             let mine = try Rank.evaluate(q.hero+q.board)
@@ -128,8 +127,7 @@ extension Workshop {
                 "严格盈利需超过 \(fmt(f*100,5)) 次，向下取整再加 1。"
             ])
         case "A206":
-            try drawUnion(frozen:true)
-            q.fields.removeAll(); q.dead = []
+            dealComboDraw()
             let p = amount(12...55), b = amount(8...70)
             let range = weightRange(t ? 4 : 2,excluding:q.hero+q.board)
             let o = try Odds.calculate(.init(hero:q.hero,board:q.board,range:range))

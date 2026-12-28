@@ -31,8 +31,9 @@ struct SixMaxTable: View {
     @ObservedObject var model: SixMaxModel
     @AppStorage("PL.zoom") private var zoom = 1.0
     let width: CGFloat, height: CGFloat
+    static func showsSidebar(_ width:CGFloat,_ zoom:CGFloat) -> Bool { width >= 690 + 260 * zoom }
     var body: some View {
-        let wide = width >= 690 + 260 * zoom
+        let wide = Self.showsSidebar(width,zoom)
         let sidebar = min(320,max(235 * zoom,width * 0.241))
         let w = wide ? width - sidebar - 45 : width
         let h = min(w * 0.71, max(304, height - 75 - SixMaxDock.height(zoom) - 24 * zoom))

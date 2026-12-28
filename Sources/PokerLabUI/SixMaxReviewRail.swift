@@ -104,45 +104,33 @@ struct SixMaxReviewMessage: View {
     }
 }
 
-struct SixMaxTakeaway: View {
+/// Show the last committed choice during play and the focus after settlement.
+struct SixMaxFeedback: View {
     @ObservedObject var analysis: SixMaxReviewModel
+    let live: Bool
     let open: (Int?) -> Void
+
     var body: some View {
         if let report = analysis.report {
-            if let focus = report.focus {
-                let step = report.decisions[focus]
-                Button { open(focus) } label: {
-                    HStack(spacing:9) {
-                        Text(Cards.street(step.spot.street)).foregroundStyle(Color.quiet)
-                        Text(step.summary).lineLimit(1).minimumScaleFactor(0.75)
+            if let i = live ? report.decisions.indices.last : report.focus {
+                let step = report.decisions[i]
+                let link = Button { open(i) } label: {
+                    HStack(spacing:live ? 8 : 9) {
+                        Text(live ? "上一步" : Cards.street(step.spot.street)).foregroundStyle(Color.quiet)
+                        Text(step.summary).lineLimit(1).minimumScaleFactor(live ? 0.8 : 0.75)
+                            .foregroundStyle(live && step.grade == .adjust ? Color.pip : Color.ink)
                         Image(systemName:"arrow.up.right").font(.system(size:11))
                     }.type(13,.medium)
-                }.responsive(.link).entrance(.feedback)
-            } else {
+                }.responsive(.link)
+                if live { link.help(step.summary + "。点按查看已完成的决策") }
+                else { link.entrance(.feedback) }
+            } else if !live {
                 Text(report.walk ? "大盲直接收池，无需行动" : "盲注全下，无需行动").captionPL()
             }
         } else if let error = analysis.issue {
             Text(error).captionPL().lineLimit(1)
         } else {
             Text("正在分析本手…").captionPL()
-        }
-    }
-}
-
-/// While play continues this always names the *last committed* choice.
-struct SixMaxLiveFeedback: View {
-    @ObservedObject var analysis: SixMaxReviewModel
-    let open: (Int?) -> Void
-    var body: some View {
-        if let report = analysis.report, let last = report.decisions.last {
-            Button { open(report.decisions.count-1) } label: {
-                HStack(spacing:8) {
-                    Text("上一步").foregroundStyle(Color.quiet)
-                    Text(last.summary).lineLimit(1).minimumScaleFactor(0.8)
-                        .foregroundStyle(last.grade == .adjust ? Color.pip : Color.ink)
-                    Image(systemName:"arrow.up.right").font(.system(size:11))
-                }.type(13,.medium)
-            }.responsive(.link).help(last.summary + "。点按查看已完成的决策")
         }
     }
 }

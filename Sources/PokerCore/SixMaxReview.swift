@@ -28,15 +28,13 @@ public struct SixMaxReviewInput: Sendable {
             try ledger.apply(action)
             if before.queue.first == hero {
                 let turn = before.tableTurn(hero, hole: hole, board: Array(board.prefix(before.street)), history: prefix)
-                var move = SixMaxMove(action.kind)
-                if action.kind.usesAmount {
-                    let target = (Double(action.amount) ?? 0) * 100
-                    guard abs(target.rounded()-target) < 1e-6 else { throw LabError("点评需要精确到 0.01 BB 的金额") }
-                    move = Int(target.rounded()) == turn.maxRaiseTo ? SixMaxMove(.allIn) : SixMaxMove(action.kind,to:Int(target.rounded()))
+                let target = (Double(action.amount) ?? 0) * 100
+                if action.kind.usesAmount && abs(target.rounded()-target) >= 1e-6 {
+                    throw LabError("点评需要精确到 0.01 BB 的金额")
                 }
-                // A capped call is a call, even when a ledger encoded it as all-in.
-                if move.kind == .allIn && turn.cost == turn.stacks[hero] { move = SixMaxMove(.call) }
-                decisions.append(SixMaxSpot(turn:turn, ledger:before, move:move, prior:previous,profiles:profiles))
+                let move = SixMaxMove(action.kind,to:action.kind.usesAmount ? Int(target.rounded()) : nil)
+                decisions.append(SixMaxSpot(turn:turn, ledger:before, move:turn.reviewMove(move),
+                                            prior:previous,profiles:profiles))
             }
             previous.append(before)
             prefix.append(action)
@@ -46,17 +44,6 @@ public struct SixMaxReviewInput: Sendable {
         self.hole = hole
         self.decisions = decisions
         walk = decisions.isEmpty && ledger.active == [hero]
-    }
-}
-
-extension ActionLedger {
-    func tableTurn(_ seat: Int, hole: [Int], board: [Int], history: [HandAction]) -> SixMaxTurn {
-        SixMaxTurn(seat:seat, hole:hole, board:board,
-                   stacks:stacks.indices.map { Int(((stacks[$0]-paid[$0])*100).rounded()) },
-                   contributions:contributions.map { Int(($0*100).rounded()) },
-                   folded:folded, pot:Int((pot*100).rounded()), cost:Int((cost*100).rounded()),
-                   minRaiseTo:Int((minRaiseTo*100).rounded()), maxRaiseTo:Int((maxRaiseTo*100).rounded()),
-                   available:available, actions:history)
     }
 }
 
@@ -89,7 +76,7 @@ public struct SixMaxSpot: Sendable {
     /// A short stack cannot buy the part of the pot above its total outlay.
     /// Dead money below its cap still counts. Do not use the last bet twice.
     public var eligibleAfterCall: Int {
-        var paid = ledger.paid.map { Int(($0*100).rounded()) }
+        var paid = ledger.paid.map(ActionLedger.chips)
         paid[hero] += turn.cost
         return paid.reduce(0) { $0 + min($1,paid[hero]) }
     }
@@ -109,14 +96,7 @@ public struct SixMaxSpot: Sendable {
         let offset = (seat-hero+6)%6
         return offset == 0 ? SixMaxProfile(.steady) : profiles[offset-1]
     }
-    public func style(at seat:Int) -> SixMaxStyle? { profile(at:seat).preset }
-    public func total(_ action:SixMaxMove) -> Int {
-        switch action.kind {
-        case .allIn: return turn.maxRaiseTo
-        case .call: return turn.contributions[hero] + turn.cost
-        default: return action.to ?? turn.contributions[hero]
-        }
-    }
+    public func total(_ action:SixMaxMove) -> Int { turn.total(action) }
     public func risk(_ action:SixMaxMove) -> Int {
         max(0,min(total(action),effective)-turn.contributions[hero])
     }
@@ -226,15 +206,7 @@ public extension SixMaxSpot {
     }
 
     func choosing(_ action:SixMaxMove) throws -> SixMaxSpot {
-        guard turn.available.contains(action.kind) else { throw LabError("当前不能执行此操作") }
-        var chosen = action
-        if action.kind.usesAmount {
-            guard let to = action.to, to >= turn.minRaiseTo, to <= turn.maxRaiseTo else {
-                throw LabError("金额超出本轮允许范围")
-            }
-            if to == turn.maxRaiseTo { chosen = SixMaxMove(.allIn) }
-        } else if action.to != nil { throw LabError("该动作不需要金额") }
-        if chosen.kind == .allIn && turn.cost == turn.stacks[hero] { chosen = SixMaxMove(.call) }
-        return SixMaxSpot(turn:turn,ledger:ledger,move:chosen,prior:prior,profiles:profiles)
+        try turn.validate(action)
+        return SixMaxSpot(turn:turn,ledger:ledger,move:turn.reviewMove(action),prior:prior,profiles:profiles)
     }
 }

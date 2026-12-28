@@ -86,7 +86,7 @@ struct LevelPage: View {
                     }
                 }
                 Subhead("本关要点")
-                    .onChange(of:app.expansionToken) { _,_ in
+                    .onReceive(app.expand) { _ in
                         if app.example?.levelID != l.id { app.loadExample(l); showExample = true }
                         else { showExample.toggle() }
                     }
@@ -327,33 +327,27 @@ enum SearchDestination: String, CaseIterable {
 extension Workspace {
     func open(_ target: SearchDestination) {
         switch target {
-        case .sixMax:
-            selectedLab = .sixMax
+        case .sixMax,.deal,.math,.polar,.matrix:
+            selectedLab = target == .sixMax ? .sixMax : target == .matrix ? .matrix : .deal
             go(.lab)
-        case .deal,.math,.polar,.matrix:
-            selectedLab = target == .matrix ? .matrix : .deal
-            if target == .math && table.concealed {
-                toast("先提交或点击「看计算」后再展开公式")
-            }
-            go(.lab)
-            if target == .polar {
-                Task { @MainActor in
-                    await Task.yield()
-                    if self.page == .lab && self.selectedLab == .deal { self.polarToken += 1 }
-                }
-            } else if target == .deal { scrollToStart() }
-            if target == .math && !table.concealed {
+            if target == .deal { scrollToStart() }
+            guard target == .polar || target == .math else { return }
+            if target == .math {
+                guard !table.concealed else { toast("先提交或点击「看计算」后再展开公式"); return }
                 table.expanded = true
-                Task { @MainActor in
-                    await Task.yield()
-                    if self.page == .lab { self.derivationToken += 1 }
+            }
+            // Wait for the training page to install its scroll reader.
+            Task { @MainActor in
+                await Task.yield()
+                if page == .lab && selectedLab == .deal {
+                    scroll.send(target == .polar ? .polar : .derivation)
                 }
             }
         case .gallery: navigate(.gallery)
         case .mix: go(.mix)
         case .ten: tenHands()
         case .history: history()
-        case .review: history(scope:"复习")
+        case .review: history(scope:.review)
         case .progress: go(.progress)
         case .hands: go(.hands)
         case .settings: go(.settings)
@@ -391,7 +385,7 @@ struct ConceptPage: View {
             if let formula = TeachingNotes.formula(k.id) {
                 Hairline()
                 Fold("变量与代入",open:$expanded) { Text(formula).reading() }
-                    .onChange(of:app.expansionToken) { _,_ in expanded.toggle() }
+                    .onReceive(app.expand) { _ in expanded.toggle() }
             }
             if let c = compare {
                 Hairline()

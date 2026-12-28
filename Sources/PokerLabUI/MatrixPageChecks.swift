@@ -4,10 +4,8 @@ import PokerCore
 import Training
 
 @MainActor enum MatrixPageChecks {
-    static func run(_ app:Workspace,capture:(String,Int,Int) async throws->Void) async throws {
+    static func run(_ app:Workspace,capture:WindowCapture) async throws {
         let defaults = UserDefaults.standard
-        let old = defaults.object(forKey:"PL.zoom")
-        defer { defaults.set(old,forKey:"PL.zoom") }
         defaults.set(1.0,forKey:"PL.zoom")
         let inspector = app.matrix, state = inspector.ranges
         let chart = TeachingTable.button, original = app.user.imported

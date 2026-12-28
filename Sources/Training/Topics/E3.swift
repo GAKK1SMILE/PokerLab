@@ -14,11 +14,10 @@ extension Workshop {
             "EV = \(pct(f)) × \(fmt(p)) − \(pct(1-f)) × \(fmt(b)) = \(signed(ev))。保本弃牌率为 \(pct(floor))。"
         ])
     }
-}
 
-extension Workshop {
     mutating func exploitRiver() throws {
-        if id == "E306" { try riverSkills(); return }
+        if id == "E303" { return pureBluff() }
+        if id == "E306" { return try riverSkills() }
         let p = amount(6...28)*2, b = p*r.pick([0.25,0.5,0.75,1,1.25])
         switch id {
         case "E301":

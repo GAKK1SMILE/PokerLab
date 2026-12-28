@@ -16,7 +16,7 @@ public struct SixMaxOutlook: Sendable, Equatable {
     public let samples: Int
     public let closingEquity: Double?
     public let exactClosingEquity: Bool
-    public let liveResponses: Bool
+    public var liveResponses: Bool { samples > 0 }
     /// Equal-pot showdown share against the current estimated hands if
     /// everyone stayed in. Only compare with a price when the call closes.
     public let showdownShare: Double
@@ -108,13 +108,7 @@ private struct SeatRange {
     }
 
     func draw(_ random:inout DealRandom) -> Combo {
-        let value = random.unit() * cdf[cdf.count-1]
-        var lo = 0, hi = cdf.count-1
-        while lo < hi {
-            let mid = (lo+hi)/2
-            if cdf[mid] > value { hi = mid } else { lo = mid+1 }
-        }
-        return pairs[lo]
+        pairs[random.weightedIndex(cumulative:cdf)]
     }
 }
 
@@ -171,21 +165,28 @@ extension SixMaxSpot {
     }
 
     private func evaluate(_ option:SixMaxMove,deals:[Scenario],callValue:Double?) throws -> Samples {
-        var series = Samples(count:deals.count)
+        try Task.checkCancellation()
+        if let fixed = option.kind == .fold ? 0 : (option.kind == .call ? callValue : nil) {
+            let returns = [Double](repeating:fixed,count:deals.count)
+            return Samples(returns:returns,total:returns.reduce(0,+),folds:0,freeOnly:false)
+        }
+        var normal = [Double](), safe = [Double](), folds = 0
+        normal.reserveCapacity(deals.count)
+        safe.reserveCapacity(deals.count)
         var line = HandAction("",.check)
         line.id = ""
         for (n,deal) in deals.enumerated() {
             if n.isMultiple(of:8) { try Task.checkCancellation() }
-            if option.kind == .fold { series.add(0,0); continue }
-            if option.kind == .call, let callValue { series.add(callValue,callValue); continue }
-            let normal = try playOut(option,deal:deal,action:&line,freeOnly:false)
-            // Choose between two complete policies after averaging all deals.
-            // Never choose the better result on each individual deal.
-            let safe = normal.reinvested ? try playOut(option,deal:deal,action:&line,freeOnly:true).value : normal.value
-            series.add(normal.value,safe)
-            if normal.wonDirectly { series.folds += 1 }
+            let result = try playOut(option,deal:deal,action:&line,freeOnly:false)
+            normal.append(result.value)
+            safe.append(result.reinvested ? try playOut(option,deal:deal,action:&line,freeOnly:true).value : result.value)
+            if result.wonDirectly { folds += 1 }
         }
-        return series
+        // Compare whole policies, then keep only the chosen return vector.
+        let normalSum = normal.reduce(0,+), safeSum = safe.reduce(0,+)
+        let freeOnly = safeSum > normalSum + 1e-8
+        return Samples(returns:freeOnly ? safe : normal,total:freeOnly ? safeSum : normalSum,
+                       folds:folds,freeOnly:freeOnly)
     }
 
     public struct Forecast: Sendable {
@@ -225,22 +226,16 @@ extension SixMaxSpot {
                                          foldThrough:direct,freeOnly:rows[i].freeOnly)
             }
             return SixMaxOutlook(alternatives:alternatives,samples:live ? deals.count : 0,
-                                closingEquity:equity,exactClosingEquity:exact,liveResponses:live,
+                                closingEquity:equity,exactClosingEquity:exact,
                                 showdownShare:share)
         }
     }
 
     fileprivate struct Samples: Sendable {
-        var normal = [Double](), safe = [Double]()
-        var normalSum = 0.0, safeSum = 0.0, folds = 0
-        init(count:Int) { normal.reserveCapacity(count); safe.reserveCapacity(count) }
-        mutating func add(_ value:Double,_ limited:Double) {
-            normal.append(value); normalSum += value
-            safe.append(limited); safeSum += limited
-        }
-        var freeOnly: Bool { safeSum > normalSum + 1e-8 }
-        var total: Double { freeOnly ? safeSum : normalSum }
-        var returns: [Double] { freeOnly ? safe : normal }
+        let returns: [Double]
+        let total: Double
+        let folds: Int
+        let freeOnly: Bool
     }
 
     // Seeds depend on this public prefix only. An alternative river, another
@@ -318,7 +313,7 @@ extension SixMaxSpot {
             if state.folded.contains(hero) { return (ledger.paid[hero]-state.paid[hero],reinvested,false) }
         }
         if state.active.count == 1 { return (ledger.paid[hero]+state.pot-state.paid[hero],reinvested,direct) }
-        let invested = state.paid.map { Int(($0*100).rounded()) }
+        let invested = state.paid.map(ActionLedger.chips)
         let payout = try Payout(invested:invested,folded:state.folded,scores:deal.ranks,first:4)
         return (ledger.paid[hero]-state.paid[hero]+Double(payout.awards[hero])/100,reinvested,false)
     }

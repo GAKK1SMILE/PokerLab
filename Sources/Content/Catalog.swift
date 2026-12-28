@@ -29,7 +29,7 @@ public struct Concept: Decodable, Identifiable, Hashable, Sendable {
     public let id: String, levelId: String, zh: String, en: String, definition: String, caution: String, example: String, links: [String]
 }
 public struct Route: Decodable, Identifiable, Sendable {
-    public let id: String, title: String, goal: String, diagnostic: String, pitfall: String, exitTask: String, levelIds: [String]
+    public let id: String, title: String, exitTask: String
 }
 public struct Batch: Decodable, Identifiable, Sendable { public let id: String, title: String, levelIds: [String] }
 public struct Lesson: Decodable, Sendable {

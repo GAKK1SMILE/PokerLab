@@ -33,6 +33,17 @@ public struct DealRandom: Sendable {
         for (i,w) in weights.enumerated() { x -= w; if x < 0 { return i } }
         return weights.lastIndex(where: { $0 > 0 }) ?? 0
     }
+
+    /// Repeated draws from a nonempty, precomputed cumulative distribution.
+    @inline(__always) mutating func weightedIndex(cumulative: [Double]) -> Int {
+        var lo = 0, hi = cumulative.count-1
+        let value = unit() * cumulative[hi]
+        while lo < hi {
+            let mid = (lo+hi)/2
+            if cumulative[mid] > value { hi = mid } else { lo = mid+1 }
+        }
+        return lo
+    }
 }
 
 /// 0...51, ranks 2 through A, suits in the order used by the sample UI.

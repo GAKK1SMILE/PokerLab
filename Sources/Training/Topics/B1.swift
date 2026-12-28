@@ -19,9 +19,7 @@ extension Workshop {
             "u = \(fmt(Double(u)/1000,3)) 落在第 \(index+1) 段，应\(table.actions[index])。一次执行不能评价长期频率。"
         ])
     }
-}
 
-extension Workshop {
     mutating func candidates(_ count: Int = 7, upper: Int = 57, including bands: [ClosedRange<Int>] = []) -> [String] {
         var chosen = [String]()
         let source = Array(ChartBook.order.prefix(upper))
@@ -87,6 +85,7 @@ extension Workshop {
             let left = ChartBook.opening(v ? "CO" : "HJ"), right = ChartBook.opening(v ? "BTN" : "CO")
             let names = candidates(t ? 10 : 7,upper:55,including:[24...29,33...40,41...51])
             try compareCharts(left,right,names,open:true)
+        case "B104": try buttonMix()
         case "B105":
             let pool = candidates(13,upper:49,including:[1...10,11...20,21...30])
             let must = Array(pool.prefix(2)), common = Array(pool[2...6])

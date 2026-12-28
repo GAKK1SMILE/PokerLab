@@ -28,9 +28,9 @@ struct RandomLab: View {
                 Rail(width,portion:0.43,pinTable:true) {
                     DealView(available:width < 890*zoom ? width : width*0.57-30)
                 } side: { AnalysisView() }
-                PolarView(width:width).id("polar")
+                PolarView(width:width).id(ScrollTarget.polar.rawValue)
                 if let result = table.odds, !table.concealed, [3,4].contains(table.deal.board.count) {
-                    RunoutGrid(odds:result,width:width,street:table.deal.board.count,table:table).equatable().id("runouts")
+                    RunoutGrid(odds:result,width:width,street:table.deal.board.count,table:table).equatable().id(ScrollTarget.runouts.rawValue)
                 }
             }
         }
@@ -156,7 +156,7 @@ struct DealView: View {
             Menu {
                 Button("复制牌局码") { table.copy(); app.toast("已复制，可用牌局码恢复") }
                 Button("复现牌局…") { app.panel = .code }
-                Button("查看随机牌局") { app.history(); app.showLabHistory = true }
+                Button("查看随机牌局") { app.history(scope:.lab) }
             } label: {
                 Image(systemName:"ellipsis.circle").font(.system(size:17)).frame(width:28,height:30)
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("牌局").help("复制、复现或查看记录")
@@ -291,7 +291,7 @@ struct AnalysisView: View {
         }
         VStack(spacing:10) {
             Hairline()
-            Button { app.polarToken += 1 } label: {
+            Button { app.scroll.send(.polar) } label: {
                 HStack(alignment:.firstTextBaseline,spacing:10) {
                     Text("攻防模型 ↓").type(14,.medium).fixedSize()
                     Spacer(minLength:0)
@@ -302,7 +302,7 @@ struct AnalysisView: View {
                 }.padding(.vertical,4).contentShape(Rectangle())
             }.responsive(.link).help("到下方比较诈唬与抓诈策略")
             Hairline()
-            Fold("计算过程与假设",open:$table.expanded) { Calculation(deal:deal,odds:odds) }.id("derivation")
+            Fold("计算过程与假设",open:$table.expanded) { Calculation(deal:deal,odds:odds) }.id(ScrollTarget.derivation.rawValue)
             Hairline()
             Fold("最终牌型分布",open:$table.distribution) {
                 ForEach((0...8).reversed(),id:\.self) { i in
@@ -314,7 +314,7 @@ struct AnalysisView: View {
         Flow(spacing:20) {
             Button("模拟一次摊牌") { table.draw() }.block()
             if [3,4].contains(table.deal.board.count) {
-                Button("逐张权益 ↓") { app.runoutToken += 1 }.block(.link)
+                Button("逐张权益 ↓") { app.scroll.send(.runouts) }.block(.link)
             }
             Button("跟注数学 ↗") { app.go(.level("A204")) }.block(.link)
         }

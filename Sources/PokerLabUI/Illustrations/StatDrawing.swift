@@ -79,7 +79,7 @@ extension DiagramInk {
         text(root,74,85,13,paper,mono:true,bold:true)
     }
 
-    func meter(_ actual:Double,_ target:Double,_ label:String,_ result:String,_ t:Double) {
+    func meter(_ actual:Double,_ target:Double,_ label:String,_ result:String) {
         let a = 30+420*actual, b = 30+420*target
         line(30,79,450,79,ink.opacity(0.16),2)
         for tick in 0...10 {

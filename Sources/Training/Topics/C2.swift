@@ -82,8 +82,7 @@ extension Workshop {
                 "最低完整再加到 \(fmt(to)) + \(fmt(book.cost)) = \(bb(book.minTo))，与后手 \(bb(stack)) 比较。"
             ])
         case "C205":
-            try drawUnion(frozen:true)
-            q.fields = []; q.dead = []
+            dealComboDraw()
             let p = open*2+0.5, b = amount(2...5), shove = amount(18...58), f = rate(2...15)
             let suit = q.hero[0]/13
             let high = Cards.remaining(q.hero+q.board).filter { $0/13 == suit }.sorted(by:>)

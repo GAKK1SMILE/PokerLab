@@ -59,7 +59,7 @@ struct SessionBar: View {
                             .toggleStyle(.checkbox).type(14)
                     }
                     if width/zoom < 890 {
-                        Button(s.feedback ? "看解析 ↓" : "去作答 ↓") { app.answerToken += 1 }.block(.link,small:true)
+                        Button(s.feedback ? "看解析 ↓" : "去作答 ↓") { app.scroll.send(.answers) }.block(.link,small:true)
                     }
                     Spacer(minLength:0)
                     if !narrow && !s.feedback { statusLine(status) }

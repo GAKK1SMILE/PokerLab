@@ -83,7 +83,7 @@ struct DiagramInk {
         case .threshold(let actual,let hurdle,let label,let outcome):
             var prior = actual, base = hurdle
             if case .threshold(let value,let value2,_,_) = previous { prior = value; base = value2 }
-            meter(mix(prior,actual,a),mix(base,hurdle,a),label,outcome,t)
+            meter(mix(prior,actual,a),mix(base,hurdle,a),label,outcome)
         case .interval(let k,let n,let bounds,let threshold):
             var prior = 0.0...1.0
             if case .interval(_,_,let range,_) = previous { prior = range }

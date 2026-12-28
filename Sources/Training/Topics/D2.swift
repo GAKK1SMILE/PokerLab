@@ -14,10 +14,9 @@ extension Workshop {
             "X 不超过 \(a)。每手均下 \(pct(game.optimalRate,4)) 或任意合计相同的合法分配都可以。"
         ])
     }
-}
 
-extension Workshop {
     mutating func polarSkills() throws {
+        if id == "D203" { return polarAllocation() }
         let p = amount(5...28)*4, b = p*r.pick([0.25,0.5,0.75,1,1.25,1.5])
         let v0 = amount(3...14)
         let condition = "单挑极化河牌。价值牌必下必赢，空气牌过牌得零、被跟必输，对手只用纯抓诈牌跟或弃。"

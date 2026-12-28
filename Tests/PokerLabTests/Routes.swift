@@ -6,8 +6,6 @@ import Content
 @Test func routeTransferTasksHaveControlledVariants() throws {
     let catalog = try Catalog.load()
     for route in catalog.routes {
-        let quiz = Diagnostic(route:route.id)
-        #expect(Set(quiz.options).count == 3 && quiz.options.contains(quiz.correct))
         #if DEBUG
         let count = 3
         #else
@@ -17,7 +15,9 @@ import Content
             let seed = UInt32(i) &* 875243 &+ 13
             let a = try Generator.capstone(route,catalog:catalog,seed:seed)
             let b = try Generator.capstone(route,catalog:catalog,seed:seed,variant:true)
-            #expect(a.routeID == route.id && a.scenario != b.scenario)
+            #expect(a.routeID == route.id && b.routeID == route.id && a.scenario != b.scenario)
+            #expect(a.title == route.title+" · 迁移" && b.title == a.title)
+            #expect(a.task == route.exitTask && b.task == a.task)
             try a.validate(); try b.validate()
             var d = Draft()
             d.answers = a.solution; d.reason = a.reason; d.frame = a.maximumFrame

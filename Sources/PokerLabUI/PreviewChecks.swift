@@ -5,44 +5,46 @@ import UniformTypeIdentifiers
 import PokerCore
 import Training
 
+typealias WindowCapture = (String,Int,Int) async throws -> Void
+
+func checkUI(_ condition:Bool,_ message:String) throws {
+    if !condition { throw LabError(message) }
+}
+
 /// Exercises real NSHostingView layout using an isolated in-memory database.
 /// Only compiled in debug builds. Saves just the app's own content view.
 @MainActor enum PreviewChecks {
     static func run(_ app: Workspace) async {
         guard let location = ProcessInfo.processInfo.environment["POKERLAB_INSPECTION"] else { return }
         let root = URL(fileURLWithPath:location,isDirectory:true)
-        do {
+        let environment = ProcessInfo.processInfo.environment
+        func enabled(_ name:String) -> Bool { environment["POKERLAB_\(name)"] == "1" }
+
+        @MainActor func inspect() async throws {
+            let defaults = UserDefaults.standard
+            let keys = ["PL.theme","PL.zoom","PL.motion","PL.compact"]
+            let original = Dictionary(uniqueKeysWithValues:keys.compactMap { key in defaults.object(forKey:key).map { (key,$0) } })
+            defer { for key in keys { defaults.set(original[key],forKey:key) } }
+
             try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
-            if ProcessInfo.processInfo.environment["POKERLAB_EDGE_CHECK"] == "1" {
-                try IllustrationChecks.run(app.catalog,root)
-                print("UI CHECK COMPLETE")
-                NSApp.terminate(nil)
-                return
+            if enabled("EDGE_CHECK") { return try IllustrationChecks.run(app.catalog,root) }
+            let benchmark = enabled("UI_BENCHMARK")
+            let suites: [(String,@MainActor (Workspace,WindowCapture) async throws -> Void)] = [
+                ("LAB_CHECK", LabChecks.run), ("SIXMAX_CHECK", SixMaxChecks.run),
+                ("COURSE_CHECK", CourseChecks.run), ("SUBMISSION_CHECK", SubmissionChecks.run),
+                ("MATRIX_CHECK", checkMatrix)
+            ]
+            let suite = suites.first { enabled($0.0) }?.1
+            if !benchmark {
+                if enabled("LESSON_CHECK") { try LessonChecks.draw(app.catalog,root) }
+                if suite == nil { try FormulaChecks.draw(root) }
+                if enabled("GALLERY_CHECK") { try GalleryChecks.draw(root) }
             }
-            if ProcessInfo.processInfo.environment["POKERLAB_UI_BENCHMARK"] == "1" {
-                try await Task.sleep(for:.milliseconds(650))
-                guard let window = NSApp.windows.first(where: { $0.title == "PokerLab" }),let view = window.contentView else {
-                    throw LabError("窗口未加载")
-                }
-                try await DisplayBenchmarks.measure(app,window,view)
-                print("UI CHECK COMPLETE")
-                NSApp.terminate(nil)
-                return
-            }
-            if ProcessInfo.processInfo.environment["POKERLAB_LESSON_CHECK"] == "1" {
-                try LessonChecks.draw(app.catalog,root)
-            }
-            let labCheck = ProcessInfo.processInfo.environment["POKERLAB_LAB_CHECK"] == "1"
-            let sixMaxCheck = ProcessInfo.processInfo.environment["POKERLAB_SIXMAX_CHECK"] == "1"
-            let matrixCheck = ProcessInfo.processInfo.environment["POKERLAB_MATRIX_CHECK"] == "1"
-            let submissionCheck = ProcessInfo.processInfo.environment["POKERLAB_SUBMISSION_CHECK"] == "1"
-            let courseCheck = ProcessInfo.processInfo.environment["POKERLAB_COURSE_CHECK"] == "1"
-            if !labCheck && !sixMaxCheck && !matrixCheck && !submissionCheck && !courseCheck { try FormulaChecks.draw(root) }
-            if ProcessInfo.processInfo.environment["POKERLAB_GALLERY_CHECK"] == "1" { try GalleryChecks.draw(root) }
-            try await Task.sleep(for:.milliseconds(600))
+            try await Task.sleep(for:.milliseconds(benchmark ? 650 : 600))
             guard let win = NSApp.windows.first(where: { $0.title == "PokerLab" }),let content = win.contentView else {
                 throw LabError("窗口未创建")
             }
+            if benchmark { return try await DisplayBenchmarks.measure(app,win,content) }
             // This isolated capture run has no live controls. A pointer
             // resting over the grid must not replace a scripted preview.
             win.ignoresMouseEvents = true
@@ -58,40 +60,11 @@ import Training
                 try data.write(to:root.appendingPathComponent(name+".png"))
                 print("UI",name,target.bounds.size,bitmap.pixelsWide,bitmap.pixelsHigh)
             }
-            if labCheck {
-                try await LabChecks.run(app,capture:capture)
-                print("UI CHECK COMPLETE")
-                NSApp.terminate(nil)
-                return
-            }
-            if sixMaxCheck {
-                try await SixMaxChecks.run(app,capture:capture)
-                print("UI CHECK COMPLETE")
-                NSApp.terminate(nil)
-                return
-            }
-            if courseCheck {
-                try await CourseChecks.run(app,capture:capture)
-                print("UI CHECK COMPLETE")
-                NSApp.terminate(nil)
-                return
-            }
-            if submissionCheck {
-                try await SubmissionChecks.run(app,capture:capture)
-                print("UI CHECK COMPLETE")
-                NSApp.terminate(nil)
-                return
-            }
-            if matrixCheck {
-                try await checkMatrix(app,capture:capture)
-                print("UI CHECK COMPLETE")
-                NSApp.terminate(nil)
-                return
-            }
+            if let suite { return try await suite(app,capture) }
             app.go(.lab,root:true)
             app.table.restore(Deal(seed:3270699,mode:.any,stage:4))
             try await capture("lab")
-            if ProcessInfo.processInfo.environment["POKERLAB_MOTION_CHECK"] == "1" {
+            if enabled("MOTION_CHECK") {
                 try await motionFrames(content,app,root)
             }
             app.table.restore(Deal(seed:1434985350))
@@ -101,14 +74,12 @@ import Training
             app.table.expanded = false
             app.go(.gallery,root:true)
             try await capture("gallery",1512,982)
-            let oldDensity = UserDefaults.standard.object(forKey:"PL.compact")
-            UserDefaults.standard.set(true,forKey:"PL.compact")
+            defaults.set(true,forKey:"PL.compact")
             try await capture("compact",1280,800)
-            if let oldDensity { UserDefaults.standard.set(oldDensity,forKey:"PL.compact") }
-            else { UserDefaults.standard.removeObject(forKey:"PL.compact") }
+            defaults.set(original["PL.compact"],forKey:"PL.compact")
             app.openArea("A")
             try await capture("levels")
-            let inspectLayout = ProcessInfo.processInfo.environment["POKERLAB_LAYOUT_CHECK"] == "1"
+            let inspectLayout = enabled("LAYOUT_CHECK")
             if inspectLayout {
                 if let level = app.catalog.level("A103"),let demo = LessonImages.lesson(level) {
                     app.lessonHover.point(at:demo,active:true)
@@ -125,15 +96,13 @@ import Training
                 try await capture("detail")
                 app.go(.level("A103"))
                 try await capture("level-outs")
-                if ProcessInfo.processInfo.environment["POKERLAB_LESSON_CHECK"] == "1" {
+                if enabled("LESSON_CHECK") {
                     app.lessonCommands.send(.toggle)
                     try await capture("outs-paused")
-                    app.lessonCommands.send(.next)
-                    try await capture("outs-straight")
-                    app.lessonCommands.send(.next)
-                    try await capture("outs-both")
-                    app.lessonCommands.send(.next)
-                    try await capture("outs-merged")
+                    for step in ["straight","both","merged"] {
+                        app.lessonCommands.send(.next)
+                        try await capture("outs-"+step)
+                    }
                     app.lessonCommands.send(.previous)
                     try await capture("outs-previous")
                     app.lessonCommands.send(.toggle)
@@ -186,16 +155,13 @@ import Training
             app.table.solved = true; app.open(.polar)
             try await capture("polar")
             app.go(.level("A202"),root:true)
-            let theme = UserDefaults.standard.object(forKey:"PL.theme")
-            UserDefaults.standard.set(2,forKey:"PL.theme")
+            defaults.set(2,forKey:"PL.theme")
             win.appearance = NSAppearance(named:.darkAqua)
             try await capture("dark")
-            if let theme { UserDefaults.standard.set(theme,forKey:"PL.theme") }
-            else { UserDefaults.standard.removeObject(forKey:"PL.theme") }
+            defaults.set(original["PL.theme"],forKey:"PL.theme")
             win.appearance = NSAppearance(named:.aqua)
             app.go(.play(practice.id),root:true)
-            let old = UserDefaults.standard.object(forKey:"PL.zoom")
-            UserDefaults.standard.set(1.35,forKey:"PL.zoom")
+            defaults.set(1.35,forKey:"PL.zoom")
             try await capture("zoom")
             app.go(.lab,root:true); app.selectedLab = .deal
             app.table.expanded = true
@@ -205,8 +171,7 @@ import Training
                 try await narrow(app,capture:capture)
                 app.selectedLab = .deal
             }
-            if let old { UserDefaults.standard.set(old,forKey:"PL.zoom") }
-            else { UserDefaults.standard.removeObject(forKey:"PL.zoom") }
+            defaults.set(original["PL.zoom"],forKey:"PL.zoom")
             // Exercise rapid replacement and cancellation against the real view model.
             for seed in 10...19 { app.table.restore(Deal(seed:UInt32(seed),stage:3)) }
             let last = Deal(seed:3270699,mode:.any,stage:5)
@@ -230,8 +195,6 @@ import Training
             guard app.table.deal == last, app.table.odds?.counts.values == [942,41,7],
                   app.table.computations == before+1 else { throw LabError("缓存结果被已取消的任务覆盖") }
             print("ODDS REUSE CHECK COMPLETE")
-            let defaults = UserDefaults.standard
-            let motion = defaults.object(forKey:"PL.motion")
             defaults.set(false,forKey:"PL.motion")
             app.go(.lab,root:true); app.selectedLab = .deal
             try await capture("no-motion")
@@ -241,14 +204,16 @@ import Training
                 app.lessonCommands.send(.next)
                 try await capture("manual-lesson")
             }
-            if let motion { defaults.set(motion,forKey:"PL.motion") }
-            else { defaults.removeObject(forKey:"PL.motion") }
+
+        }
+        do {
+            try await inspect()
             print("UI CHECK COMPLETE")
         } catch { print("UI CHECK FAILED",error.localizedDescription) }
         NSApp.terminate(nil)
     }
 
-    private static func checkMatrix(_ app:Workspace,capture:(String,Int,Int) async throws->Void) async throws {
+    private static func checkMatrix(_ app:Workspace,capture:WindowCapture) async throws {
         var n = 0
         for w:CGFloat in [432.25,481,525.625,586.35,628.32,630] {
             let geometry = HandGridLayout(width:w)
@@ -288,9 +253,7 @@ import Training
         try await capture("matrix-released",1232,800)
         m.toggle("AKo")
         try await capture("matrix-offsuit",1280,800)
-        let defaults = UserDefaults.standard, old = defaults.object(forKey:"PL.zoom")
-        let oldMotion = defaults.object(forKey:"PL.motion")
-        defer { defaults.set(old,forKey:"PL.zoom"); defaults.set(oldMotion,forKey:"PL.motion") }
+        let defaults = UserDefaults.standard
         defaults.set(1.35,forKey:"PL.zoom")
         defaults.set(false,forKey:"PL.motion")
         try await capture("matrix-narrow",870,610)
@@ -302,7 +265,7 @@ import Training
         print("MATRIX CHECK COMPLETE")
     }
 
-    private static func narrow(_ app: Workspace, capture:(String,Int,Int) async throws -> Void) async throws {
+    private static func narrow(_ app: Workspace, capture:WindowCapture) async throws {
         app.go(.lab,root:true); app.table.expanded = false
         try await capture("narrow-lab",870,610)
         app.openArea("A")
@@ -327,7 +290,7 @@ import Training
         try await capture("narrow-replay",870,610)
         app.draft(\.frame,replay.current.maximumFrame)
         try await capture("narrow-submit",870,610)
-        app.answerToken += 1
+        app.scroll.send(.answers)
         try await capture("narrow-answer",870,610)
         if let complete = app.user.sessions.values.first(where:{ $0.mode == .challenge && $0.ended }) {
             app.go(.report(complete.id))
@@ -336,7 +299,7 @@ import Training
         app.go(.lab,root:true)
     }
 
-    private static func inspectSessions(_ app: Workspace, capture: (String,Int,Int) async throws -> Void) async throws {
+    private static func inspectSessions(_ app: Workspace, capture:WindowCapture) async throws {
         // Only the in-memory QA profile ever gets these synthetic answers.
         let s = try Planner.plan(["E303"],catalog:app.catalog,mode:.challenge,seed:1234)
         try app.user.add(s)

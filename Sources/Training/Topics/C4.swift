@@ -38,10 +38,10 @@ extension Workshop {
         let shown = range[r.weighted(range.map(\.weight))]
         q.showdown = "原记录继续跟注。BB 亮出 \(shown.text)。这次摊牌不参与评分。"
     }
-}
 
-extension Workshop {
     mutating func riverSkills() throws {
+        if id == "C402" { return try riverChoice() }
+        if id == "C408" { return try reconstruct() }
         let p = amount(5...20)*2, b = r.pick([0.25,0.5,0.75,1])*p
         switch id {
         case "C401","E306":

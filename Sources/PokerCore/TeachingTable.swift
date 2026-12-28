@@ -32,8 +32,7 @@ public struct TeachingTable: Codable, Sendable, Equatable {
         return TeachingTable(node:.init(position:"BTN",history:["UTG 弃牌","HJ 弃牌","CO 弃牌"],raiseTo:2.5),actions:["加到 2.5 BB","弃牌"],rows:rows)
     }()
     public func validate(matching expected: TableNode? = nil) throws {
-        let positions = ["UTG","HJ","CO","BTN","SB","BB"]
-        guard !version.isEmpty, !source.isEmpty, node.seats == 6, positions.contains(node.position),
+        guard !version.isEmpty, !source.isEmpty, node.seats == ChartBook.seats.count, ChartBook.seats.contains(node.position),
               node.sb > 0, node.bigBlind >= node.sb, node.ante >= 0, node.stack >= node.bigBlind,
               node.rake >= 0, !node.history.isEmpty, node.history.allSatisfy({ !$0.isEmpty }),
               !actions.isEmpty, actions.allSatisfy({ !$0.isEmpty }), Set(actions).count == actions.count,

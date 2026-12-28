@@ -51,6 +51,11 @@ public struct SixMaxReport: Sendable {
     }
 }
 
+private extension SixMaxOutlook {
+    var best: SixMaxAlternative? { alternatives.max { $0.value < $1.value } }
+    subscript(move: SixMaxMove) -> SixMaxAlternative? { alternatives.first { $0.move == move } }
+}
+
 public struct SixMaxComment: Identifiable, Sendable {
     public enum Grade: Int, Sendable {
         case initial = -1, reasonable, close, adjust
@@ -81,8 +86,8 @@ public struct SixMaxComment: Identifiable, Sendable {
     }
 
     public var comparisonNote: String {
-        guard let outlook, let pick = outlook.alternatives.first(where:{ $0.move == preferred }),
-              let best = outlook.alternatives.max(by:{ $0.value < $1.value }) else { return "" }
+        guard let outlook, let pick = outlook[preferred],
+              let best = outlook.best else { return "" }
         if best.move != preferred && best.value > pick.value + 0.01 {
             let baseline = spot.openingBand == nil ? "两者估值接近，没必要只追求最高点估计。" : "这里也参考了位置和常规开池尺度。"
             return "单看本桌模拟，\(spot.label(best.move))估值较高。" + baseline
@@ -112,26 +117,28 @@ public struct SixMaxComment: Identifiable, Sendable {
     public init(instant spot:SixMaxSpot) throws {
         self.spot = spot
         outlook = nil
+        let river = spot.riverStrength
         grade = .initial
         preferred = spot.move
         strength = try spot.strengthLabel()
         priority = Double(spot.risk(spot.move))
-        reason = try spot.context(strength:strength)
-        advice = spot.immediate
+        reason = try spot.context(strength:strength,river:river)
+        advice = spot.immediate(river:river)
         calculation = nil
     }
 
     public init(spot:SixMaxSpot,outlook:SixMaxOutlook) throws {
         self.spot = spot
         self.outlook = outlook
-        let plan = spot.recommendation(outlook)
+        let river = spot.riverStrength
+        let plan = spot.recommendation(outlook,river:river)
         grade = plan.grade
         preferred = plan.move
-        let gap = outlook.alternatives.first { $0.move == plan.move }
+        let gap = outlook[plan.move]
         priority = max(0,(gap?.difference ?? 0)-(gap?.margin ?? 0)) + Double(spot.risk(spot.move))*0.0001
         strength = try spot.strengthLabel()
-        reason = try spot.context(strength:strength)
-        advice = spot.suggestion(plan:plan,outlook:outlook)
+        reason = try spot.context(strength:strength,river:river)
+        advice = spot.suggestion(plan:plan,outlook:outlook,river:river)
         calculation = spot.mathNote(outlook:outlook)
     }
 }
@@ -155,7 +162,7 @@ public extension SixMaxSpot {
 }
 
 private extension SixMaxSpot {
-    var immediate: String {
+    func immediate(river:RiverStrength) -> String {
         if let band = openingBand {
             switch band {
             case .outside: return move.kind == .fold ? "\(handClass) 在 \(position) 通常可以弃牌" : "\(handClass) 在 \(position) 入池偏松"
@@ -165,8 +172,8 @@ private extension SixMaxSpot {
                 return "\(handClass) 可先考虑开到 \(hero == 4 ? "3" : "2.5") BB"
             }
         }
-        if riverStrength == .boardLocked { return "公共牌锁定平分，别放弃分池资格" }
-        if riverStrength == .unbeatable { return "没有更强组合，可争取价值" }
+        if river == .boardLocked { return "公共牌锁定平分，别放弃分池资格" }
+        if river == .unbeatable { return "没有更强组合，可争取价值" }
         if aggressive(move) {
             let size = Double(min(total(move),effective)-turn.high)/Double(turn.pot+turn.cost)
             if total(move) > effective { return "最多再投入 \(SixMaxSession.amount(risk(move))) BB，其余无人能跟" }
@@ -182,16 +189,16 @@ private extension SixMaxSpot {
 
     /// A large bluff which works against a specific bot pool may stop
     /// working after a small change in calling frequency. Mark that reliance.
-    func recommendation(_ outlook:SixMaxOutlook) -> Plan {
-        let base = plan(outlook)
-        guard let picked = outlook.alternatives.first(where:{ $0.move == base.move }),
-              let best = outlook.alternatives.max(by:{ $0.value < $1.value }) else { return base }
+    func recommendation(_ outlook:SixMaxOutlook, river:RiverStrength) -> Plan {
+        guard let best = outlook.best else { return Plan(.reasonable,move) }
+        let base = plan(outlook,best:best,river:river)
+        guard let picked = outlook[base.move] else { return base }
         var result = base
         if picked.difference < -0.01 || (base.grade == .adjust && best.value-picked.value > max(0.15,best.margin+picked.margin)) {
             if best.difference < 0.025 { result = Plan(.reasonable,move) }
             else { result = Plan(best.difference > max(0.15,best.margin*1.25) ? .adjust : .close,best.move) }
         }
-        if let candidate = outlook.alternatives.first(where:{ $0.move == result.move }),
+        if let candidate = outlook[result.move],
            foldDependent(candidate,outlook:outlook) { return Plan(.close,result.move) }
         return result
     }
@@ -204,21 +211,17 @@ private extension SixMaxSpot {
 
     /// Small simulated edges do not diagnose a mistake. The opening band is
     /// a separate, explicitly labelled reference for deep, unopened pots.
-    func plan(_ outlook:SixMaxOutlook) -> Plan {
-        let options = outlook.alternatives
+    func plan(_ outlook:SixMaxOutlook,best:SixMaxAlternative,river:RiverStrength) -> Plan {
         let keep = Plan(.reasonable,move)
-        guard let best = options.max(by:{ $0.value < $1.value }) else { return keep }
-        let aggressiveOptions = options.filter { aggressive($0.move) }
-        let standard = aggressiveOptions.min { a,b in
-            let target = hero == 4 ? 300 : 250
-            return abs(total(a.move)-target) < abs(total(b.move)-target)
-        }?.move
         let passive = SixMaxMove(turn.cost == 0 ? .check : .call)
         let meaningful = max(0.15,Double(turn.pot)*0.0003)
         let clear = best.difference > max(meaningful,best.margin*1.25)
-        if let band = openingBand, let standard,
-           let benchmark = options.first(where:{ $0.move == standard }),
-           let played = options.first(where:{ $0.move == move }) {
+        let target = hero == 4 ? 300 : 250
+        if let band = openingBand, let played = outlook[move],
+           let benchmark = outlook.alternatives.filter({ aggressive($0.move) }).min(by:{
+               abs(total($0.move)-target) < abs(total($1.move)-target)
+           }) {
+            let standard = benchmark.move
             // A table that folds often can justify deviating from a textbook
             // opening band. Never label a higher estimated return a clear loss.
             let steal = hero >= 2 && aggressive(best.move) && best.value > 0.25 && outlook.samples >= 256
@@ -248,7 +251,6 @@ private extension SixMaxSpot {
             }
         }
         if street == 5 {
-            let river = riverStrength
             if (river == .unbeatable || river == .boardLocked) && move.kind == .fold {
                 return Plan(.adjust,aggressive(best.move) && river == .unbeatable ? best.move : passive)
             }
@@ -301,7 +303,7 @@ private extension SixMaxSpot {
         return "本轮后面还有 \(remaining) 人要行动。"
     }
 
-    func context(strength:String) throws -> String {
+    func context(strength:String,river:RiverStrength) throws -> String {
         if let band = openingBand {
             let count = ledger.queue.dropFirst().count
             let note = count == 1 ? "只剩大盲尚未行动" : "身后还有 \(count) 人"
@@ -321,13 +323,11 @@ private extension SixMaxSpot {
                 "你在 \(position) 持 \(handClass)，有效筹码为 \(SixMaxSession.amount(effective)) BB。"
             return table + cost
         }
-        if street == 5 {
-            switch riverStrength {
-            case .boardLocked: return "公共牌已经组成所有人都无法超越的五张。留下的玩家只能平分各自有资格争夺的底池。"
-            case .unbeatable: return "你的\(strength)在这张河牌上没有更强的对手组合，最多被平分。" + facing
-            case .playsBoard: return "你的两张底牌都不能改善公共牌，仍有对手组合能超过牌面。" + facing
-            case .ordinary: break
-            }
+        switch river {
+        case .boardLocked: return "公共牌已经组成所有人都无法超越的五张。留下的玩家只能平分各自有资格争夺的底池。"
+        case .unbeatable: return "你的\(strength)在这张河牌上没有更强的对手组合，最多被平分。" + facing
+        case .playsBoard: return "你的两张底牌都不能改善公共牌，仍有对手组合能超过牌面。" + facing
+        case .ordinary: break
         }
         let mine = strength == "公共牌一对" ? "这一对人人都有，你的底牌只提供踢脚。" : "你现在是\(strength)。"
         let draw = try drawCards()
@@ -342,14 +342,14 @@ private extension SixMaxSpot {
         return facing + mine + note
     }
 
-    func suggestion(plan:Plan,outlook:SixMaxOutlook) -> String {
+    func suggestion(plan:Plan,outlook:SixMaxOutlook,river:RiverStrength) -> String {
         let pick = plan.move
-        if street == 5 && riverStrength == .boardLocked {
+        if river == .boardLocked {
             if move.kind == .fold { return "跟注保留分池资格，弃牌会放弃已经可以分到的筹码。" }
             return "保留分池资格就好。加注不能让你在摊牌时独赢。"
         }
         let share = outlook.showdownShare
-        let candidate = outlook.alternatives.first { $0.move == pick }
+        let candidate = outlook[pick]
         let through = candidate?.foldThrough.map { pct($0,0) } ?? ""
         if let candidate, foldDependent(candidate,outlook:outlook) {
             return "模拟中约 \(through) 的对局会直接收池，收益很依赖对手弃牌。换成经常跟注的对手，先缩小尺度或放弃这次诈唬。"
@@ -390,7 +390,7 @@ private extension SixMaxSpot {
         }
         if pick.kind == .check {
             if street == 0 { return "大盲可以直接看翻牌。只有能从更弱的牌取值或让足够多人弃牌时，才考虑加注。" }
-            if street == 5 && riverStrength == .playsBoard {
+            if river == .playsBoard {
                 return "你的底牌没改善公共牌。下注若只留下能超过牌面的对手，就失去了争取平分的机会。"
             }
             if street == 5 && ledger.queue.count == 1 { return "过牌即可摊牌。下注前先找出能跟注的更弱手牌，找不到就保留摊牌价值。" }
@@ -399,7 +399,7 @@ private extension SixMaxSpot {
                 "先过牌看对手反应。面对小注和大注分开判断，别提前承诺跟到底。"
         }
         if pick.kind == .call {
-            if street == 5 && riverStrength == .unbeatable { return "至少应跟注保留摊牌机会。若对手仍有后手，再考虑更弱的牌是否愿意跟加注。" }
+            if river == .unbeatable { return "至少应跟注保留摊牌机会。若对手仍有后手，再考虑更弱的牌是否愿意跟加注。" }
             if !canReopen && turn.maxRaiseTo > turn.high && rivals.contains(where:{ turn.stacks[$0] > 0 }) {
                 return "这次加注不足额，未重新开放加注权。只需比较跟注和弃牌。"
             }
@@ -421,7 +421,7 @@ private extension SixMaxSpot {
             }
             return "这个尺度在模拟中能以约 \(through) 的概率直接收池。对手再加注时，重新比较剩余筹码和跟注价格。"
         }
-        if street == 5 && riverStrength == .unbeatable {
+        if river == .unbeatable {
             return "这是价值下注的机会。可以试试\(label(pick))，目标是让次强的成牌愿意付钱。"
         }
         if let rate = candidate?.foldThrough {
@@ -456,7 +456,7 @@ private extension SixMaxSpot {
             }
             let size = Double(min(total(move),effective)-turn.high)/Double(turn.pot+turn.cost)
             let label = turn.high == 0 ? "下注占底池" : "加注增量占跟后底池"
-            guard let item = outlook.alternatives.first(where:{ $0.move == move }), let rate = item.foldThrough else { return nil }
+            guard let item = outlook[move], let rate = item.foldThrough else { return nil }
             if extra > turn.pot*2 || total(move) > effective {
                 let contested = (item.value-rate*ledger.pot)/max(1e-8,1-rate)
                 let note = Double(outlook.samples)*(1-rate) >= 25 ? "有对手继续时，平均净收益 \(signed(contested))。" : "对手继续时的样本较少。"

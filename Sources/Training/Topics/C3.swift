@@ -72,8 +72,7 @@ extension Workshop {
                 possible ? "符合最小额和筹码单位。河牌 \(bb(plan.behind)) / \(bb(plan.riverPot)) = \(pct(f))。" : "不满足最小下注、后手或 0.5 BB 的离散要求，不能精确实现。"
             ])
         case "C306":
-            try drawUnion(frozen:true)
-            q.fields = []; q.dead = []
+            dealComboDraw()
             let allowed = Cards.remaining(q.hero+q.board).filter { !Rank.made(q.hero+q.board+[$0]).flush && !Rank.made(q.hero+q.board+[$0]).straight }
             q.board.append(r.pick(allowed))
             var range = weightRange(t ? 5 : 3,excluding:q.hero+q.board)

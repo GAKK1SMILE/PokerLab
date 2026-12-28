@@ -71,26 +71,17 @@ public struct Odds: Codable, Hashable, Sendable {
             if river >= 0 { next[river].add(result,weight) }
         }
         if !exact {
-            var r = DealRandom(input.seed), cumulative = [Double](), sum = 0.0
+            var r = DealRandom(input.seed), cumulative = [Double]()
             let uniform = opts.allSatisfy { $0.weight == opts[0].weight }
             let masks = opts.map { (1 << $0.a) | (1 << $0.b) }
             if !uniform {
                 cumulative.reserveCapacity(opts.count)
+                var sum = 0.0
                 for p in opts { sum += p.weight; cumulative.append(sum) }
             }
             for j in 0..<input.samples {
                 if j & 1023 == 0 && cancelled() { throw CancellationError() }
-                let vm: Int
-                if uniform { vm = masks[r.cardIndex(masks.count)] }
-                else {
-                    let value = r.unit()*sum
-                    var lo = 0, hi = opts.count-1
-                    while lo < hi {
-                        let m = (lo+hi)/2
-                        if cumulative[m] > value { hi = m } else { lo = m+1 }
-                    }
-                    vm = masks[lo]
-                }
+                let vm = masks[uniform ? r.cardIndex(masks.count) : r.weightedIndex(cumulative:cumulative)]
                 // Five draws are always required. Combine them first,
                 // then consume exactly the same rejection stream as before.
                 let available = ~(hm | vm)
