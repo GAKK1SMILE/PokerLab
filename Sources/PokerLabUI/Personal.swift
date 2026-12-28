@@ -149,7 +149,6 @@ struct PanelView: View {
                 Heading("恢复前核对")
                 Text("将用已校验的快照替换当前学习档案。原档案会先写入数据目录下的 Backups 文件夹。").reading()
                 LineItem("导出时间",a.exported.formatted())
-                LineItem("课程版本",a.content)
                 LineItem("会话",String(a.learner.sessions.count))
                 LineItem("提交",String(a.learner.attempts.count))
                 LineItem("收藏",String(a.learner.favorites.count))
@@ -165,7 +164,7 @@ struct PanelView: View {
         case .table:
             if let t = app.importTable {
                 Heading("策略表预览")
-                Text(t.source+"  /  "+t.version).reading()
+                Text(t.source).reading()
                 Text(t.context).type(15).lineSpacing(4)
                 Caption("\(t.rows.count) 个已知格  ·  \(t.ev == nil ? "无 EV 数据" : "含 EV 数据")")
                 Caption(t.node == TeachingTable.button.node ? "匹配 BTN 教学节点" : "与内置 BTN 节点不同，仅在导入表自身的节点使用。")

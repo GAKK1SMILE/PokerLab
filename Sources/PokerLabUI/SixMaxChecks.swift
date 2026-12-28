@@ -17,7 +17,7 @@ import Training
         model.preview(game)
         try await capture("sixmax-open",1232,800)
         try check(model.analysis == nil,"未结束时出现点评")
-        try check(app.selectedLab == 3 && model.isRunning,"进入牌桌失败")
+        try check(app.selectedLab == .sixMax && model.isRunning,"进入牌桌失败")
         guard let turn = model.decision else { throw LabError("首手应由用户行动") }
         let sizing = SixMaxSizing(turn:turn)
         try check(sizing.parse("2.01") == 201 && sizing.parse("2.5") == 250 && sizing.parse("２．５０") == 250 && sizing.parse("100") == 10000,"尺度输入错误")
@@ -93,10 +93,10 @@ import Training
         try await Task.sleep(for:.milliseconds(680))
         try check(model.session?.hand.hero == 5 && model.session?.hand.events.isEmpty == true,"暂停或换位失效")
         model.togglePause()
-        app.selectedLab = 2
+        app.selectedLab = .matrix
         try await Task.sleep(for:.milliseconds(720))
         try check(!model.isRunning && model.session?.hand.events.isEmpty == true,"离桌后仍在行动")
-        app.selectedLab = 3
+        app.selectedLab = .sixMax
         try await Task.sleep(for:.milliseconds(150))
         model.start(seed:730)
         try check(model.liveReview?.report == nil,"行动前不应显示建议")
@@ -140,10 +140,10 @@ import Training
         for _ in 0..<4 { try short.act(.init(.fold)) }
         model.preview(short)
         model.match()
-        try check(model.confirmingCall && model.session?.hand.events.count == 6,"全下跟注未要求确认")
-        model.confirmingCall = false
+        try check(model.panel == .callAllIn && model.session?.hand.events.count == 6,"全下跟注未要求确认")
+        model.closePanel()
         model.match()
-        model.callAllIn()
+        model.confirmPanel()
         try check(model.session?.hand.events.last?.move.kind == .call && model.canSkip,"全下跟注失败")
         var all = try SixMaxSession(seed:73)
         try all.act(.init(.allIn))

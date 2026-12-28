@@ -26,10 +26,6 @@ struct SixMaxDock: View {
                 SixMaxReportView(analysis:request.model,initial:request.index,revisit:jump,
                                  width:min(916,width),height:min(696,max(518,windowHeight-88)))
             }
-            .alert("全下跟注 " + SixMaxSession.amount(model.decision?.cost ?? 0) + " BB？",isPresented:$model.confirmingCall) {
-                Button("取消",role:.cancel) {}
-                Button("确认跟注") { model.callAllIn() }
-            } message: { Text("这次跟注将投入你剩余的全部筹码。") }
     }
 
     func statusRow(_ game:SixMaxSession) -> some View {
@@ -115,7 +111,7 @@ struct SixMaxDock: View {
         } else if model.failure != nil || model.paused {
             HStack {
                 if model.failure != nil {
-                    Button("重新开桌") { model.confirmingRestart = true }.block(.dark)
+                    Button("重新开桌") { model.openPanel(.restart) }.block(.dark)
                 } else {
                     Button("继续牌局") { model.togglePause() }.block(.dark)
                 }
@@ -161,7 +157,6 @@ private struct SixMaxDecision: View {
     @ObservedObject var model: SixMaxModel
     @AppStorage("PL.zoom") private var zoom = 1.0
     @State private var input: String
-    @State private var confirmShove = false
 
     init(turn:SixMaxTurn,compact:Bool,model:SixMaxModel) {
         self.turn = turn
@@ -216,18 +211,14 @@ private struct SixMaxDecision: View {
                     .help("本街累计投入，范围 \(SixMaxSession.amount(turn.minRaiseTo)) 至 \(SixMaxSession.amount(turn.maxRaiseTo)) BB，最多两位小数")
                 Button(amount == turn.maxRaiseTo ? "全下" : kind.rawValue + (amount.map { " " + SixMaxSession.amount($0) + " BB" } ?? "…")) {
                     guard let amount else { return }
-                    if amount == turn.maxRaiseTo { confirmShove = true }
+                    if amount == turn.maxRaiseTo { model.openPanel(.allIn) }
                     else { model.play(.init(kind,to:amount)) }
                 }.block(.dark,small:compact).disabled(amount == nil)
             }
             if turn.available.contains(.allIn) && !callingAll && amount != turn.maxRaiseTo {
-                Button("全下") { confirmShove = true }.block(.edge,small:compact)
+                Button("全下") { model.openPanel(.allIn) }.block(.edge,small:compact)
             }
         }.fixedSize(horizontal:false,vertical:true)
-            .alert("全下 " + SixMaxSession.amount(turn.stacks[turn.seat]) + " BB？",isPresented:$confirmShove) {
-                Button("取消",role:.cancel) {}
-                Button("确认全下") { model.play(.init(.allIn)) }
-            } message: { Text("本街累计将投入 " + SixMaxSession.amount(turn.maxRaiseTo) + " BB。") }
     }
 }
 

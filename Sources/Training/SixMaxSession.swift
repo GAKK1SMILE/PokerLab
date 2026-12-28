@@ -6,21 +6,32 @@ import PokerCore
 public struct SixMaxSession: Sendable {
     public static let buyIn = 10_000
     public private(set) var hand: SixMaxHand
+    /// Physical opponents 1...5 clockwise from the user. Never indexed by position.
+    public private(set) var profiles: [SixMaxProfile]
     public private(set) var id = UUID().uuidString
     public private(set) var number = 1
     public private(set) var reloaded = Set<Int>()
     private var previousNet = 0
     private var started = Date()
 
-    public init(seed: UInt32 = .random(in: .min ... .max)) throws {
+    public init(seed: UInt32 = .random(in: .min ... .max), profiles: [SixMaxProfile] = SixMaxProfile.defaults) throws {
+        try SixMaxProfile.validate(profiles)
+        self.profiles = profiles
         hand = try SixMaxHand(stacks: Array(repeating: Self.buyIn, count: 6), hero: 0, seed: seed)
     }
 
     public func seat(for player: Int) -> Int { (player + hand.hero) % 6 }
     public func player(at seat: Int) -> Int { (seat - hand.hero + 6) % 6 }
-    public func style(at seat: Int) -> SixMaxStyle? {
+    public func profile(at seat: Int) -> SixMaxProfile? {
         let i = player(at: seat)
-        return i == 0 ? nil : SixMaxStyle.allCases[i-1]
+        return i == 0 ? nil : profiles[i-1]
+    }
+    public func style(at seat: Int) -> SixMaxStyle? { profile(at:seat)?.preset }
+
+    public mutating func setProfilesBeforeAction(_ profiles: [SixMaxProfile]) throws {
+        guard hand.actions.isEmpty else { throw LabError("本手已有行动，新的打法从下一手生效") }
+        try SixMaxProfile.validate(profiles)
+        self.profiles = profiles
     }
     public var delta: Int {
         hand.result == nil ? 0 : hand.stacks[hand.hero] - hand.startingStacks[hand.hero]
@@ -30,8 +41,9 @@ public struct SixMaxSession: Sendable {
     public mutating func act(_ move: SixMaxMove) throws { try hand.act(move) }
     public mutating func deal() throws { try hand.dealNextStreet() }
 
-    public mutating func next(seed: UInt32 = .random(in: .min ... .max)) throws {
+    public mutating func next(seed: UInt32 = .random(in: .min ... .max), profiles: [SixMaxProfile]? = nil) throws {
         guard hand.result != nil else { throw LabError("请先完成这一手") }
+        if let profiles { try SixMaxProfile.validate(profiles) }
         let final = hand.stacks
         let rotated = final.indices.map { final[($0 + 1) % 6] }
         let reload = Set(rotated.indices.filter { rotated[$0] < 100 })
@@ -39,6 +51,7 @@ public struct SixMaxSession: Sendable {
                                   hero: (hand.hero + 5) % 6, seed: seed)
         // Book only settled profits, never the practice-chip reload.
         previousNet += delta
+        if let profiles { self.profiles = profiles }
         hand = next
         number += 1
         reloaded = reload
@@ -72,6 +85,7 @@ public struct SixMaxSession: Sendable {
         let shown = hand.visibleHands
         var record = HandHistory()
         record.fromSixMax = true
+        record.sixMaxProfiles = profiles
         record.id = id
         record.date = started
         record.title = "六人桌 · 第 \(number) 手　" + Cards.show(shown[hand.hero] ?? [])
@@ -100,7 +114,7 @@ public extension SixMaxSession {
             throw LabError("结束这一手后才能查看点评")
         }
         return try SixMaxReviewInput(hero:hand.hero,hole:hole,board:hand.board,
-                                     startingStacks:hand.startingStacks,actions:hand.actions)
+                                     startingStacks:hand.startingStacks,actions:hand.actions,profiles:profiles)
     }
 }
 
@@ -120,6 +134,7 @@ public extension HandHistory {
                   abs((n*100).rounded()-n*100) < 1e-6 else { throw LabError("请核对 \(name) 的起始筹码") }
             return Int((n*100).rounded())
         }
-        return try SixMaxReviewInput(hero:heroSeat,hole:Cards.parse(hero),board:Cards.parse(board),startingStacks:stacks,actions:actions)
+        return try SixMaxReviewInput(hero:heroSeat,hole:Cards.parse(hero),board:Cards.parse(board),startingStacks:stacks,actions:actions,
+                                     profiles:sixMaxProfiles ?? SixMaxProfile.defaults)
     }
 }

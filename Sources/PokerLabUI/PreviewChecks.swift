@@ -32,11 +32,12 @@ import Training
             if ProcessInfo.processInfo.environment["POKERLAB_LESSON_CHECK"] == "1" {
                 try LessonChecks.draw(app.catalog,root)
             }
+            let labCheck = ProcessInfo.processInfo.environment["POKERLAB_LAB_CHECK"] == "1"
             let sixMaxCheck = ProcessInfo.processInfo.environment["POKERLAB_SIXMAX_CHECK"] == "1"
             let matrixCheck = ProcessInfo.processInfo.environment["POKERLAB_MATRIX_CHECK"] == "1"
             let submissionCheck = ProcessInfo.processInfo.environment["POKERLAB_SUBMISSION_CHECK"] == "1"
             let courseCheck = ProcessInfo.processInfo.environment["POKERLAB_COURSE_CHECK"] == "1"
-            if !sixMaxCheck && !matrixCheck && !submissionCheck && !courseCheck { try FormulaChecks.draw(root) }
+            if !labCheck && !sixMaxCheck && !matrixCheck && !submissionCheck && !courseCheck { try FormulaChecks.draw(root) }
             if ProcessInfo.processInfo.environment["POKERLAB_GALLERY_CHECK"] == "1" { try GalleryChecks.draw(root) }
             try await Task.sleep(for:.milliseconds(600))
             guard let win = NSApp.windows.first(where: { $0.title == "PokerLab" }),let content = win.contentView else {
@@ -56,6 +57,12 @@ import Training
                 guard let data = bitmap.representation(using:.png,properties:[:]) else { throw LabError("图片编码失败") }
                 try data.write(to:root.appendingPathComponent(name+".png"))
                 print("UI",name,target.bounds.size,bitmap.pixelsWide,bitmap.pixelsHigh)
+            }
+            if labCheck {
+                try await LabChecks.run(app,capture:capture)
+                print("UI CHECK COMPLETE")
+                NSApp.terminate(nil)
+                return
             }
             if sixMaxCheck {
                 try await SixMaxChecks.run(app,capture:capture)
@@ -174,9 +181,9 @@ import Training
             if inspectLayout {
                 try await inspectSessions(app,capture:capture)
             }
-            app.go(.lab,root:true); app.selectedLab = 2
+            app.go(.lab,root:true); app.selectedLab = .matrix
             try await capture("matrix")
-            app.selectedLab = 1; app.table.solved = true
+            app.table.solved = true; app.open(.polar)
             try await capture("polar")
             app.go(.level("A202"),root:true)
             let theme = UserDefaults.standard.object(forKey:"PL.theme")
@@ -190,13 +197,13 @@ import Training
             let old = UserDefaults.standard.object(forKey:"PL.zoom")
             UserDefaults.standard.set(1.35,forKey:"PL.zoom")
             try await capture("zoom")
-            app.go(.lab,root:true); app.selectedLab = 0
+            app.go(.lab,root:true); app.selectedLab = .deal
             app.table.expanded = true
             try await capture("formula-large",1000,750)
             app.table.expanded = false
             if inspectLayout {
                 try await narrow(app,capture:capture)
-                app.selectedLab = 0
+                app.selectedLab = .deal
             }
             if let old { UserDefaults.standard.set(old,forKey:"PL.zoom") }
             else { UserDefaults.standard.removeObject(forKey:"PL.zoom") }
@@ -226,7 +233,7 @@ import Training
             let defaults = UserDefaults.standard
             let motion = defaults.object(forKey:"PL.motion")
             defaults.set(false,forKey:"PL.motion")
-            app.go(.lab,root:true); app.selectedLab = 0
+            app.go(.lab,root:true); app.selectedLab = .deal
             try await capture("no-motion")
             if inspectLayout {
                 app.go(.level("A101"),root:true)
@@ -260,7 +267,7 @@ import Training
         }
         print("MATRIX LOCATIONS",n)
         let m = app.matrix
-        app.go(.lab,root:true); app.selectedLab = 2
+        app.go(.lab,root:true); app.selectedLab = .matrix
         m.load(seed:172)
         try await capture("matrix-base",1232,800)
         guard m.selection.display == .drawn, m.selection.hand.name == "43s" else {
@@ -291,6 +298,7 @@ import Training
         try await capture("matrix-pairs",870,610)
         m.redraw()
         guard !m.selection.isPinned,m.selection.display == .drawn else { throw LabError("重抽后仍锁定") }
+        try await MatrixPageChecks.run(app,capture:capture)
         print("MATRIX CHECK COMPLETE")
     }
 

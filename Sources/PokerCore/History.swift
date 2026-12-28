@@ -9,6 +9,7 @@ public struct HandHistory: Identifiable, Codable, Hashable, Sendable {
     public var stack = "100", pot = "", bet = "", cost = "", equity = ""
     public var history = "", notes = ""
     public var fromSixMax: Bool?
+    public var sixMaxProfiles: [SixMaxProfile]?
     public var actions: [HandAction]?
     public var startingBB: [String:String]?
     public var usesLedger: Bool { actions != nil }

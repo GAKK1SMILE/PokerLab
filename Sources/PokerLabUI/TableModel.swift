@@ -19,7 +19,8 @@ import Training
     @Published var priorEquity: Double?
     @Published var expanded = false
     @Published var distribution = false
-    @Published var polar = Polar.random()
+    @Published var polar: Polar
+    @Published private(set) var followsDeal = true
     @Published var solved = false
     var onSave: ((LabRecord)->Void)?
     private var calculation: Task<Void,Never>?
@@ -34,8 +35,27 @@ import Training
     var concealed: Bool { quiz && !reveal }
     init(_ deal: Deal = Deal()) {
         self.deal = deal
+        polar = Self.withDealPrice(.random(),deal)
         pot = fmt(deal.pot); bet = fmt(deal.bet)
         compute()
+    }
+    // The abstract river game borrows only the committed prices. Its value
+    // and air counts, rates and randomization never change the dealt cards.
+    private static func withDealPrice(_ g: Polar,_ deal: Deal) -> Polar {
+        Polar(pot:deal.pot,bet:deal.bet,value:g.value,air:g.air,
+              airRate:g.airRate,foldRate:g.foldRate)
+    }
+    func useDealPrice(_ enabled: Bool) {
+        guard followsDeal != enabled else { return }
+        followsDeal = enabled
+        if enabled { polar = Self.withDealPrice(polar,deal) }
+        else { polar = .random() }
+        solved = false
+    }
+    func shufflePolar() {
+        let next = Polar.random()
+        polar = followsDeal ? Self.withDealPrice(next,deal) : next
+        solved = false
     }
     func newDeal() { set(Deal(mode:deal.mode,stage:lock < 0 ? nil : lock),new:true) }
     func shift(_ op: Change) {
@@ -59,6 +79,10 @@ import Training
         priorEquity = new || concealed ? nil : odds?.equity
         if save { previous = Array((previous+[deal]).suffix(50)) }
         deal = newDeal; pot = fmt(deal.pot,5); bet = fmt(deal.bet,5)
+        if followsDeal && (polar.pot != deal.pot || polar.bet != deal.bet) {
+            polar = Self.withDealPrice(polar,deal)
+            solved = false
+        }
         answer = nil; reveal = false; showdown = nil; failure = nil
         if rerun || new { estimate = "" }
         if rerun || odds == nil { compute() }

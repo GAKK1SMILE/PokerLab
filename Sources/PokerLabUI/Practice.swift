@@ -143,7 +143,7 @@ struct PlayPage: View {
                             LessonTerms(level:l,terms:l.conceptIds.compactMap(app.catalog.concept),concise:true)
                         }
                     }
-                    Caption("种子 \(q.seed)  /  \(q.contentVersion)")
+                    Caption("种子 \(q.seed)")
                 }
             } side: {
                 if s.feedback {

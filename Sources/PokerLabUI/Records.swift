@@ -324,12 +324,12 @@ struct HistoryPage: View {
         Hairline()
         if app.user.lab.isEmpty {
             EmptyArea(title:"还没有保存的牌局",message:"在训练桌按 M 标记牌局，或在「先答后看」中提交。",action:"去随机训练") {
-                app.selectedLab = 0; app.go(.lab)
+                app.selectedLab = .deal; app.go(.lab)
             }
         }
         ForEach(app.user.lab.reversed()) { item in
             Button {
-                app.selectedLab = 0; app.table.restore(item.deal); app.table.quiz = true; app.go(.lab)
+                app.selectedLab = .deal; app.table.restore(item.deal); app.table.quiz = true; app.go(.lab)
             } label: {
                 HStack(spacing:20) {
                     CardRow(item.deal.hero,34)

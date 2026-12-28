@@ -1,6 +1,6 @@
 import Foundation
 
-public enum SixMaxStyle: String, CaseIterable, Sendable {
+public enum SixMaxStyle: String, CaseIterable, Codable, Sendable {
     case steady = "稳健", tight = "紧凶", loose = "松凶", caller = "跟注型", tricky = "多变"
 
     public var summary: String {
@@ -13,14 +13,68 @@ public enum SixMaxStyle: String, CaseIterable, Sendable {
         }
     }
 
-    fileprivate var profile: (width: Double, aggression: Double, bluff: Double) {
+    fileprivate var settings: (width: Int, aggression: Int, bluff: Int) {
         switch self {
-        case .steady: (1.00, 0.77, 0.09)
-        case .tight:  (0.78, 0.94, 0.07)
-        case .loose:  (1.35, 0.91, 0.26)
-        case .caller: (1.50, 0.29, 0.03)
-        case .tricky: (1.12, 0.64, 0.20)
+        case .steady: (100, 77, 9)
+        case .tight:  (78, 94, 7)
+        case .loose:  (135, 91, 26)
+        case .caller: (150, 29, 3)
+        case .tricky: (112, 64, 20)
         }
+    }
+}
+
+/// A value snapshot follows one physical player, even after the button moves.
+/// Width is a percentage of the positional baseline. The two other inputs
+/// are tendencies conditioned on strength, position and the price faced.
+public struct SixMaxProfile: Hashable, Codable, Sendable {
+    public let preset: SixMaxStyle?
+    public let name: String
+    public let width: Int
+    public let aggression: Int
+    public let bluff: Int
+    public static let defaults = SixMaxStyle.allCases.map(SixMaxProfile.init)
+
+    public init(_ style: SixMaxStyle) {
+        let values = style.settings
+        preset = style
+        name = ""
+        width = values.width
+        aggression = values.aggression
+        bluff = values.bluff
+    }
+
+    public init(width: Int, aggression: Int, bluff: Int, name: String = "") {
+        preset = nil
+        let clean = name.components(separatedBy:CharacterSet.controlCharacters.union(.newlines)).joined()
+            .trimmingCharacters(in:.whitespacesAndNewlines)
+        self.name = String(clean.prefix(6))
+        self.width = min(180,max(50,width))
+        self.aggression = min(100,max(0,aggression))
+        self.bluff = min(100,max(0,bluff))
+    }
+
+    public init(from decoder:Decoder) throws {
+        let c = try decoder.container(keyedBy:CodingKeys.self)
+        // Keep the saved numbers even if a future release changes a preset.
+        let width = try c.decode(Int.self,forKey:.width)
+        let aggression = try c.decode(Int.self,forKey:.aggression)
+        let bluff = try c.decode(Int.self,forKey:.bluff)
+        if let id = try c.decodeIfPresent(String.self,forKey:.preset),
+           let style = SixMaxStyle(rawValue:id), style.settings == (width,aggression,bluff) {
+            self.init(style)
+        } else {
+            self.init(width:width,aggression:aggression,bluff:bluff,
+                      name:try c.decodeIfPresent(String.self,forKey:.name) ?? "")
+        }
+    }
+
+    public var label: String { preset?.rawValue ?? (name.isEmpty ? "自定义" : name) }
+    public var summary: String {
+        preset?.summary ?? "入池宽度 \(width)% · 主动进攻 \(aggression)% · 诈唬倾向 \(bluff)%"
+    }
+    public static func validate(_ profiles:[SixMaxProfile]) throws {
+        guard profiles.count == 5 else { throw LabError("请为五个电脑座位设置打法") }
     }
 }
 
@@ -28,12 +82,16 @@ public enum SixMaxStyle: String, CaseIterable, Sendable {
 /// Only own cards and public information from the current turn are available.
 public enum SixMaxBot {
     public static func choose(_ turn: SixMaxTurn, style: SixMaxStyle, seed: UInt32) -> SixMaxMove {
-        response(turn,style:style,seed:seed,trials:144)
+        choose(turn,profile:SixMaxProfile(style),seed:seed)
+    }
+
+    public static func choose(_ turn: SixMaxTurn, profile: SixMaxProfile, seed: UInt32) -> SixMaxMove {
+        response(turn,profile:profile,seed:seed,trials:144)
     }
 
     // The post-hand model can use the same decision policy for hypothetical
     // cards without ever consulting a live hand or its deal stream.
-    static func response(_ turn: SixMaxTurn, style: SixMaxStyle, seed: UInt32, trials: Int) -> SixMaxMove {
+    static func response(_ turn: SixMaxTurn, profile: SixMaxProfile, seed: UInt32, trials: Int) -> SixMaxMove {
         var rng = DealRandom(seed)
         let passive = SixMaxMove(turn.available.contains(.check) ? .check : .call)
         guard turn.hole.count == 2, (0..<6).contains(turn.seat), Cards.stages.contains(turn.street),
@@ -59,17 +117,19 @@ public enum SixMaxBot {
             return SixMaxMove(kind, to: total)
         }
 
-        let profile = style.profile
+        let widthFactor = Double(profile.width)/100
+        let aggression = Double(profile.aggression)/100
+        let bluffFactor = Double(profile.bluff)/100
         if turn.street == 0 {
             let name = Cards.handClass(turn.hole[0], turn.hole[1])
             let percentile = topPercent[name] ?? 100
             let blind = turn.seat >= 4
-            let width = profile.width * (0.86 + rng.unit() * 0.28)
+            let width = widthFactor * (0.86 + rng.unit() * 0.28)
             if high <= 100 {
                 let open = openWidths[turn.seat] * width
                 guard percentile <= open else { return fold }
                 let limpers = turn.actions.filter { $0.kind == .call }.count
-                if percentile < 4 || rng.unit() < profile.aggression {
+                if percentile < 4 || rng.unit() < aggression {
                     return attack(to: 250 + 75 * limpers + (blind ? 50 : 0))
                 }
                 return passive
@@ -81,9 +141,9 @@ public enum SixMaxBot {
             let size = pow(250 / Double(min(high, turn.maxRaiseTo)), 0.65)
             let threshold = max(2.5, defend * size * width + max(0, 0.24 - price) * 55)
             guard percentile <= threshold || price < 0.06 else { return fold }
-            let strong = percentile < (raises <= 1 ? 5.5 : 2.0) * profile.width
-            let bluff = raises <= 1 && high <= 400 && rng.unit() < profile.bluff * 0.55
-            if percentile < 1 || (strong && rng.unit() < profile.aggression) || bluff {
+            let strong = percentile < (raises <= 1 ? 5.5 : 2.0) * widthFactor
+            let bluff = raises <= 1 && high <= 400 && rng.unit() < bluffFactor * 0.55
+            if percentile < 1 || (strong && rng.unit() < aggression) || bluff {
                 return attack(to: high + Int(Double(potAfterCall) * (blind ? 1.0 : 0.8)))
             }
             return passive
@@ -96,15 +156,15 @@ public enum SixMaxBot {
         let hasAllIn = turn.stacks.indices.contains { turn.stacks[$0] == 0 && !turn.folded.contains($0) }
         // Discount equity against random cards when opponents show strength.
         let pressure = 0.09 * Double(min(raises, 2)) + price * 0.50
-        let margin = pressure - (profile.width - 1) * 0.18
+        let margin = pressure - (widthFactor - 1) * 0.18
         let value = estimate.share > (turn.cost > 0 ? 0.78 : 0.60) - 0.04 * Double(rivals - 1)
         let canBluff = !hasAllIn && raises <= 1 && price < 0.30
         let aggressor = turn.actions.last { $0.street < turn.street && $0.kind.usesAmount }
         let initiative = aggressor?.position == ActionLedger.seats[turn.seat]
-        let bluffRate = profile.bluff * (last || initiative ? 1.35 : 0.7) / Double(rivals)
+        let bluffRate = bluffFactor * (last || initiative ? 1.35 : 0.7) / Double(rivals)
         let draw = estimate.drawRate > 0.13
         let bluff = canBluff && !value && rng.unit() < bluffRate * (draw ? 2.5 : 1) * (turn.cost > 0 ? 0.4 : 1)
-        if bluff || (value && rng.unit() < profile.aggression) {
+        if bluff || (value && rng.unit() < aggression) {
             let fraction = [0.33, 0.50, 0.67, 0.80][rng.index(4)]
             return attack(to: high + Int(Double(potAfterCall) * fraction))
         }

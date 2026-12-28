@@ -6,6 +6,7 @@ import Training
 /// to another must not rebuild 169 buttons or modify a practice selection.
 @MainActor final class MatrixInspection: ObservableObject {
     @Published private(set) var selection = StartingHandSelection()
+    let ranges = MatrixRanges()
     func hover(_ name:String?) {
         guard !selection.isPinned else { return }
         if case .preview(let pair) = selection.display, pair.name == name { return }
@@ -36,6 +37,17 @@ struct HandGridLayout {
         let y = Int((point.y+Self.gap/2)/(row+Self.gap))
         return Cards.grid[y*13+x]
     }
+    func path(from start:CGPoint,to end:CGPoint) -> [String] {
+        let dx = end.x-start.x, dy = end.y-start.y
+        let steps = max(1,Int(ceil(max(abs(dx),abs(dy))*2/row)))
+        var names = [String]()
+        for i in 0...steps {
+            let t = CGFloat(i)/CGFloat(steps)
+            let point = CGPoint(x:start.x+dx*t,y:start.y+dy*t)
+            if let name = name(at:point), names.last != name { names.append(name) }
+        }
+        return names
+    }
     func frame(_ index:Int) -> CGRect {
         CGRect(x:CGFloat(index%13)*(cell+Self.gap),y:CGFloat(index/13)*(row+Self.gap),
                width:cell,height:row)
@@ -50,15 +62,9 @@ struct MatrixCursor: View {
         let name = state.hand.name
         if let i = Cards.grid.firstIndex(of:name) {
             let rect = layout.frame(i)
-            Group {
-                if state.isPinned {
-                    Text(name).font(layout.font).foregroundStyle(Color.paper)
-                        .frame(width:rect.width,height:rect.height).background(Color.ink)
-                } else {
-                    Rectangle().strokeBorder(Color.ink,lineWidth:1.5)
-                        .frame(width:rect.width,height:rect.height)
-                }
-            }
+            Rectangle().strokeBorder(Color.ink,lineWidth:state.isPinned ? 2.5:1.5)
+                .overlay { Rectangle().strokeBorder(Color.paper,lineWidth:1).padding(state.isPinned ? 2.5:1.5) }
+                .frame(width:rect.width,height:rect.height)
             .position(x:rect.midX,y:rect.midY)
             .allowsHitTesting(false).accessibilityHidden(true)
         }
@@ -66,69 +72,77 @@ struct MatrixCursor: View {
 }
 
 struct MatrixReadout: View {
-    @EnvironmentObject private var app: Workspace
     @ObservedObject var inspector: MatrixInspection
     @AppStorage("PL.zoom") private var zoom = 1.0
     let available: CGFloat
+    let editing: Bool
     var body:some View {
         let state = inspector.selection, hand = state.hand
         let combos = Cards.classes[hand.name] ?? []
         let compact = available/zoom < 325
-        let size:CGFloat = compact ? 60:73
-        VStack(alignment:.leading,spacing:compact ? 12:18) {
-            HStack(spacing:compact ? 17:24) {
-                // Update both faces and the label in the same transaction.
-                // A delayed deal animation would trail a fast pointer.
-                HStack(spacing:7) {
+        let size = compact ? min(55,available*0.16) : 67
+        // Reserve the largest class (12 combinations) so the teaching
+        // controls do not move as the pointer crosses the diagonal.
+        let columns = available/zoom < 202 ? 3 : 4
+        let lines = CGFloat(12/columns)
+        let comboHeight = lines * (ceil((compact ? 13 : 15)*zoom*1.3)+14)-4
+        VStack(alignment:.leading,spacing:compact ? 8 : 12) {
+            HStack(spacing:compact ? 10:18) {
+                // Keep the suit pair and hand label in the same transaction.
+                HStack(spacing:6) {
                     ForEach(hand.displayCards.indices,id:\.self) { i in
                         CardFace(index:hand.displayCards[i],w:size)
                     }
                 }
-                VStack(alignment:.leading,spacing:8) {
-                    Text(hand.name).type(compact ? 25:30,.semibold,mono:true).fixedSize()
+                VStack(alignment:.leading,spacing:5) {
+                    Text(hand.name).type(compact ? 23:27,.semibold,mono:true).fixedSize()
                     status(state).type(12,.medium).foregroundStyle(Color.quiet).fixedSize()
                 }
-            }
-            HStack(spacing:14) {
-                Button("重新抽牌") { inspector.redraw() }.block(.dark,small:compact)
-                if state.isPinned {
-                    Button("解除固定") { inspector.reset() }.block(.link,small:compact)
+                Spacer(minLength:0)
+                if compact {
+                    Tool("arrow.clockwise","重新抽牌") { inspector.redraw() }
+                } else {
+                    Button("重新抽牌") { inspector.redraw() }.block(.edge,small:true)
                 }
             }
-            Text(state.isPinned ? "点其他格换牌，再点本格解除。" : "悬停预览，点击固定，移出还原。")
-                .captionPL().lineSpacing(3).fixedSize(horizontal:false,vertical:true)
-            Hairline()
-            HStack(alignment:.firstTextBaseline,spacing:12) {
-                Text("\(combos.count) 个实体组合").type(16,.medium)
+            HStack(spacing:8) {
+                Text("\(combos.count) 个实体组合").type(14,.medium)
                 Spacer(minLength:0)
                 let share = pct(Double(combos.count)/1326,3)
                 Text(compact ? share:"占 1,326 组的 "+share).captionPL(true).fixedSize()
                     .accessibilityLabel("占全部起手牌的 "+share)
             }
-            Flow(spacing:compact ? 6:10,line:compact ? 6:9) {
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:0),spacing:4),count:columns),spacing:4) {
                 ForEach(combos,id:\.key) { combo in
                     let chosen = combo == hand
                     Button { inspector.pin(combo) } label: {
                         HStack(spacing:compact ? 3:5) {
                             ForEach(combo.displayCards,id:\.self) { c in
-                                Text(Cards.label(c)).type(compact ? 14:15,.medium,mono:true)
+                                Text(Cards.label(c)).type(compact ? 13:15,.medium,mono:true)
                                     .foregroundStyle([1,2].contains(c/13) ? Color.pip:Color.ink)
                             }
-                        }.fixedSize().padding(.horizontal,compact ? 4:6).padding(.vertical,6)
+                        }.lineLimit(1).minimumScaleFactor(0.8)
+                            .frame(maxWidth:.infinity).padding(.vertical,5)
                             .overlay { Rectangle().strokeBorder(chosen ? Color.ink:Color.clear,lineWidth:1) }
                             .contentShape(Rectangle())
                     }.responsive(.cell).help("固定 "+Cards.show(combo.displayCards))
                         .accessibilityAddTraits(chosen ? .isSelected:[])
                 }
-            }
-            Button("去练开池频率 ↗") { app.go(.level("B104")) }.block(.link)
+            }.frame(minHeight:comboHeight,alignment:.top)
+            Text(editing ? "悬停看牌 · 点按或拖动修改范围" :
+                 state.isPinned ? "再点本格或按 Esc 解除固定" : "悬停预览 · 点格子或组合固定花色")
+                .captionPL().lineSpacing(3).fixedSize(horizontal:false,vertical:true)
         }.frameLeft()
     }
+
     @ViewBuilder private func status(_ state:StartingHandSelection) -> some View {
         switch state.display {
         case .drawn: Text("随机抽牌")
         case .preview: Text("预览")
-        case .pinned: Label("已固定",systemImage:"pin.fill")
+        case .pinned:
+            Button { inspector.reset() } label: {
+                Label("解除固定",systemImage:"pin.slash")
+            }.responsive(.link)
         }
     }
 }

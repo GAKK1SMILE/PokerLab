@@ -13,7 +13,7 @@ struct SixMaxControls: View {
                         Subhead("六人桌 · 离线练习")
                         Text("每人 100 BB，盲注 0.5 / 1 BB。庄位每手顺时针移动。筹码不足 1 BB 时，下一手自动补至 100 BB，补码不计入净额。")
                         Text("跟注显示还需投入的筹码。下注、加到和全下显示本街累计额。加注时，底池比例按跟注后的底池计算。")
-                        Text("电脑只看自己的手牌和公开信息。悬停座位可查看打法。离开页面会暂停，结算后会自动逐步点评。存入个人牌谱后可以重新查看。")
+                        Text("电脑只看自己的手牌和公开信息。点击对手的风格框切换打法，也可以自定义。离开页面会暂停，结算后会自动逐步点评。存入个人牌谱后可以重新查看。")
                     }.type(14).lineSpacing(4).fixedSize(horizontal:false,vertical:true)
                         .frame(width:355,alignment:.leading).padding(22)
                 }
@@ -21,18 +21,13 @@ struct SixMaxControls: View {
                 .help("切换电脑行动和发牌速度").disabled(model.replayStep != nil)
             BarAction(model.paused ? "继续" : "暂停",model.paused ? "play" : "pause") { model.togglePause() }
                 .disabled(model.session?.hand.result != nil)
-            BarAction("重新开桌","arrow.counterclockwise") { model.confirmingRestart = true }
+            BarAction("重新开桌","arrow.counterclockwise") { model.openPanel(.restart) }
         }.fixedSize()
-        .alert("重新开桌？",isPresented:$model.confirmingRestart) {
-            Button("取消",role:.cancel) {}
-            Button("重新开桌") { model.start() }
-        } message: {
-            Text("当前手牌和本桌净额将清空，六人都从 100 BB 开始。已存的个人牌谱会保留。")
-        }
     }
 }
 
 struct SixMaxTable: View {
+    @EnvironmentObject private var app: Workspace
     @ObservedObject var model: SixMaxModel
     @AppStorage("PL.zoom") private var zoom = 1.0
     let width: CGFloat, height: CGFloat
@@ -43,7 +38,7 @@ struct SixMaxTable: View {
         let h = min(w * 0.71, max(304, height - 75 - SixMaxDock.height(zoom) - 24 * zoom))
         HStack(spacing:22) {
             if let game = model.shown {
-                SixMaxFelt(game:game,w:w,h:h).id(game.id)
+                SixMaxFelt(game:game,w:w,h:h).environmentObject(model).id(game.id)
                 if wide {
                     Rectangle().fill(Color.rule).frame(width:1)
                     if model.replayStep == nil, let analysis = model.analysis {
@@ -53,6 +48,12 @@ struct SixMaxTable: View {
                 }
             }
         }.frame(width:width,height:h)
+        .onChange(of:model.preferences.profiles) { before,after in
+            guard let game = model.session, let i = after.indices.first(where:{ before[$0] != after[$0] }) else { return }
+            let position = ActionLedger.seats[game.seat(for:i+1)]
+            let timing = game.profiles[i] == after[i] ? "当前" : "下一手"
+            app.toast("\(position) 对手 · \(timing)使用\(after[i].label)")
+        }
         .onAppear { model.display(true) }
         .onDisappear { model.display(false) }
     }
@@ -152,7 +153,7 @@ private struct SixMaxSeat: View {
     var acting: Bool { hand.turn?.seat == seat }
     var award: Int { hand.result?.awards[seat] ?? 0 }
     var highlighted: Bool { acting || award > 0 }
-    var style: SixMaxStyle? { game.style(at:seat) }
+    var style: SixMaxProfile? { game.profile(at:seat) }
     var status: String {
         if folded { return "已弃牌" }
         if hand.result != nil {
@@ -184,14 +185,16 @@ private struct SixMaxSeat: View {
             }
             VStack(alignment:.leading,spacing:3*s) {
                 HStack(spacing:5*s) {
-                    Text(ActionLedger.seats[seat]).fontWeight(.semibold)
-                    Text(style?.rawValue ?? "你")
+                    Text(ActionLedger.seats[seat]).fontWeight(.semibold).fixedSize()
+                    if let style {
+                        OpponentStyleTag(profile:style,player:game.player(at:seat),scale:s,inverted:highlighted)
+                    } else { Text("你") }
                 }.font(.system(size:12*s,design:.monospaced))
                 Text(stack + " BB").font(.system(size:14*s,weight:.semibold,design:.monospaced)).rolling(stack)
                 Text(status).font(.system(size:11.5*s,weight:highlighted ? .medium : .regular))
                     .foregroundStyle(highlighted ? Color.paper : Color.quiet)
             }.lineLimit(1).minimumScaleFactor(0.74)
-                .frame(width:(hero ? 90 : 86)*s,alignment:.leading)
+                .frame(width:(hero ? 90 : (style?.label.count ?? 0) > 4 ? 102 : 88)*s,alignment:.leading)
         }.fixedSize(horizontal:false,vertical:true)
             .padding(.vertical,7*s).padding(.horizontal,10*s)
             .background(RoundedRectangle(cornerRadius:8).fill(highlighted ? Color.ink : Color.paper))
@@ -207,7 +210,7 @@ private struct SixMaxSeat: View {
                         .offset(x:8,y:-4).accessibilityLabel("庄位")
                 }
             }
-            .accessibilityElement(children:.combine)
+            .accessibilityElement(children:.contain)
             .contentShape(Rectangle())
             .onHover { over in
                 withAnimation(motion ? .spring(duration:0.29,bounce:0.19) : nil) { hovered = over }

@@ -96,7 +96,7 @@ import PokerCore
 
         // Exercise the independent random-deal decision entry, including
         // optional percentages, pending price edits and duplicate returns.
-        app.go(.lab,root:true); app.selectedLab = 0
+        app.go(.lab,root:true); app.selectedLab = .deal
         let table = app.table
         table.restore(Deal(seed:3270699,mode:.any,stage:5))
         table.quiz = true

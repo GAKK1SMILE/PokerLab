@@ -49,7 +49,7 @@ struct Shell: View {
     @AppStorage("PL.zoom") var zoom = 1.0
     @Environment(\.pokerMotion) var motion
     @FocusState private var focus: Bool
-    var atTable: Bool { app.page == .lab && app.selectedLab == 3 }
+    var atTable: Bool { app.page == .lab && app.selectedLab == .sixMax }
     var body: some View {
         GeometryReader { geo in
             let width = min(1340,geo.size.width - max(64,geo.size.width*0.092))
@@ -88,12 +88,13 @@ struct Shell: View {
                     .onChange(of:app.answerToken) { _,_ in
                         withAnimation(motion ? .easeInOut(duration:0.24) : nil) { reader.scrollTo("answers",anchor:.top) }
                     }
+                    .onChange(of:app.polarToken) { _,_ in reader.scrollTo("polar",anchor:.top) }
                     .onChange(of:app.derivationToken) { _,_ in reader.scrollTo("derivation",anchor:.top) }
                     .onChange(of:app.runoutToken) { _,_ in
                         withAnimation(motion ? .easeInOut(duration:0.25) : nil) { reader.scrollTo("runouts",anchor:.top) }
                     }
                     .onChange(of:table.expanded) { _,open in
-                        if open && app.page == .lab && app.selectedLab == 0 && !table.concealed {
+                        if open && app.page == .lab && app.selectedLab == .deal && !table.concealed {
                             withAnimation(motion ? .easeInOut(duration:0.27) : nil) { reader.scrollTo("derivation",anchor:.top) }
                         }
                     }
@@ -107,7 +108,11 @@ struct Shell: View {
                     Spacer()
                     if app.busy { HStack { ProgressView().controlSize(.mini); Caption("生成题面…") } }
                     else if let text = app.notice { Text(text).captionPL().entrance(.feedback).id(text) }
-                    else { Caption(buildLabel) }
+                    #if DEBUG
+                    if CommandLine.arguments.contains("--inspect-ui"), ProcessInfo.processInfo.environment["POKERLAB_INSPECTION"] == nil {
+                        Caption("QA 测试窗口 · 退出后不保留记录")
+                    }
+                    #endif
                 }.frame(height:36).padding(.horizontal,34)
             }.frame(width:geo.size.width,height:geo.size.height)
         }.background(Color.paper).foregroundStyle(Color.ink).tint(Color.ink)
@@ -121,6 +126,7 @@ struct Shell: View {
                 Button("设置") { app.go(.settings) }.keyboardShortcut(",",modifiers:.command)
             }.hidden()
         }
+        .modifier(SixMaxPanelLayer(model:app.sixMax,active:atTable))
         .sheet(item:$app.panel) { p in PanelView(panel:p).environmentObject(app).environmentObject(app.table) }
         .alert("PokerLab",isPresented:Binding(get:{app.error != nil},set:{ if !$0 { app.error = nil } })) {
             Button("好",role:.cancel) { app.error = nil }
@@ -130,19 +136,11 @@ struct Shell: View {
         let p = app.page
         return Binding(get:{app.scrollPositions[p]},set:{ value in if let value { app.scrollPositions[p] = value } })
     }
-    private var buildLabel: String {
-        #if DEBUG
-        if CommandLine.arguments.contains("--inspect-ui"), ProcessInfo.processInfo.environment["POKERLAB_INSPECTION"] == nil {
-            return "QA 测试窗口 · 退出后不保留记录"
-        }
-        #endif
-        return "POKERLAB   /   \(app.catalog.contentVersion)"
-    }
     var footer: String {
         switch app.page {
-        case .lab where app.selectedLab == 0: return "N 换整局   /   空格 计算过程   /   M 标记"
+        case .lab where app.selectedLab == .deal: return "N 换整局   /   空格 计算过程   /   M 标记"
         case .lab where atTable: return "F 弃牌   /   C 过牌或跟注   /   M 存牌谱   /   N 下一手"
-        case .lab: return "仅供离线学习  ·  筹码单位 BB"
+        case .lab: return "悬停查看组合   /   Esc 解除固定"
         case .gallery: return "⌘ K  搜索关卡或概念"
         case .chapter: return "⌘ K  搜索   /   Esc  回到图录"
         case .level: return motion ? "← → 图解   /   P 播放或暂停   /   Esc 返回" : "← → 图解   /   Esc 返回"
@@ -177,6 +175,10 @@ struct Shell: View {
     }
     func handle(_ e: KeyPress) -> KeyPress.Result {
         if app.panel != nil || NSApp.keyWindow?.firstResponder is NSTextView || !e.modifiers.intersection([.command,.control,.option]).isEmpty { return .ignored }
+        if atTable && app.sixMax.panel != nil {
+            if e.key == .escape { app.sixMax.closePanel() }
+            return .handled
+        }
         if atTable && app.sixMax.reportRequest != nil { return .ignored }
         if atTable, let i = app.sixMax.replayStep {
             if e.key == .leftArrow { app.sixMax.review(i-1); return .handled }
@@ -184,7 +186,7 @@ struct Shell: View {
             if e.key == .escape { app.sixMax.review(nil); return .handled }
         }
         if e.key == .escape {
-            if app.page == .lab, app.selectedLab == 2, app.matrix.selection.isPinned {
+            if app.page == .lab, app.selectedLab == .matrix, app.matrix.selection.isPinned {
                 app.matrix.reset()
             } else { app.back() }
             return .handled
@@ -204,7 +206,7 @@ struct Shell: View {
             if motion && e.characters.lowercased() == "p" { app.lessonCommands.send(.toggle); return .handled }
         }
         let table = app.table
-        if app.page == .lab && app.selectedLab == 0 {
+        if app.page == .lab && app.selectedLab == .deal {
             if e.key == .space && !table.concealed { table.expanded.toggle(); return .handled }
             if e.characters.lowercased() == "n" { table.newDeal(); return .handled }
             if table.concealed && ["1","2"].contains(e.characters) { table.decide(e.characters == "1" ? .fold : .call); return .handled }

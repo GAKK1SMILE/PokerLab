@@ -8,7 +8,9 @@ public struct SixMaxReviewInput: Sendable {
     public let decisions: [SixMaxSpot]
     public let walk: Bool
 
-    public init(hero: Int, hole: [Int], board: [Int], startingStacks: [Int], actions: [HandAction]) throws {
+    public init(hero: Int, hole: [Int], board: [Int], startingStacks: [Int], actions: [HandAction],
+                profiles: [SixMaxProfile] = SixMaxProfile.defaults) throws {
+        try SixMaxProfile.validate(profiles)
         guard ActionLedger.seats.indices.contains(hero), hole.count == 2,
               Cards.stages.contains(board.count), startingStacks.count == 6,
               startingStacks.allSatisfy({ (100...10_000_000).contains($0) }) else {
@@ -34,7 +36,7 @@ public struct SixMaxReviewInput: Sendable {
                 }
                 // A capped call is a call, even when a ledger encoded it as all-in.
                 if move.kind == .allIn && turn.cost == turn.stacks[hero] { move = SixMaxMove(.call) }
-                decisions.append(SixMaxSpot(turn:turn, ledger:before, move:move, prior:previous))
+                decisions.append(SixMaxSpot(turn:turn, ledger:before, move:move, prior:previous,profiles:profiles))
             }
             previous.append(before)
             prefix.append(action)
@@ -64,6 +66,7 @@ public struct SixMaxSpot: Sendable {
     public let ledger: ActionLedger
     public let move: SixMaxMove
     let prior: [ActionLedger]
+    public let profiles: [SixMaxProfile]
     public var index: Int { turn.actions.count }
     public var street: Int { turn.street }
     public var hero: Int { turn.seat }
@@ -102,10 +105,11 @@ public struct SixMaxSpot: Sendable {
         }
         return nil
     }
-    public func style(at seat:Int) -> SixMaxStyle {
+    public func profile(at seat:Int) -> SixMaxProfile {
         let offset = (seat-hero+6)%6
-        return offset == 0 ? .steady : SixMaxStyle.allCases[offset-1]
+        return offset == 0 ? SixMaxProfile(.steady) : profiles[offset-1]
     }
+    public func style(at seat:Int) -> SixMaxStyle? { profile(at:seat).preset }
     public func total(_ action:SixMaxMove) -> Int {
         switch action.kind {
         case .allIn: return turn.maxRaiseTo
@@ -202,7 +206,9 @@ public extension SixMaxSpot {
 public extension SixMaxSpot {
     /// Reconstruct exactly one live decision, without a deal seed, opponents'
     /// downcards, or future actions. The passive branch is just a baseline.
-    static func pending(_ visible:SixMaxTurn, startingStacks:[Int]) throws -> SixMaxSpot {
+    static func pending(_ visible:SixMaxTurn, startingStacks:[Int],
+                        profiles:[SixMaxProfile] = SixMaxProfile.defaults) throws -> SixMaxSpot {
+        try SixMaxProfile.validate(profiles)
         guard startingStacks.count == 6, visible.hole.count == 2, Cards.stages.contains(visible.street) else {
             throw LabError("正在等待完整决策信息")
         }
@@ -216,7 +222,7 @@ public extension SixMaxSpot {
         }
         let turn = ledger.tableTurn(visible.seat,hole:visible.hole,board:visible.board,history:history)
         return SixMaxSpot(turn:turn,ledger:ledger,move:SixMaxMove(turn.cost == 0 ? .check : .call),
-                          prior:Array(replay.states.dropLast()))
+                          prior:Array(replay.states.dropLast()),profiles:profiles)
     }
 
     func choosing(_ action:SixMaxMove) throws -> SixMaxSpot {
@@ -229,6 +235,6 @@ public extension SixMaxSpot {
             if to == turn.maxRaiseTo { chosen = SixMaxMove(.allIn) }
         } else if action.to != nil { throw LabError("该动作不需要金额") }
         if chosen.kind == .allIn && turn.cost == turn.stacks[hero] { chosen = SixMaxMove(.call) }
-        return SixMaxSpot(turn:turn,ledger:ledger,move:chosen,prior:prior)
+        return SixMaxSpot(turn:turn,ledger:ledger,move:chosen,prior:prior,profiles:profiles)
     }
 }

@@ -30,10 +30,10 @@ import PokerCore
         for job in work.values { job.cancel() }
     }
 
-    func anticipate(_ turn:SixMaxTurn, starting:[Int]) {
+    func anticipate(_ turn:SixMaxTurn, starting:[Int],profiles:[SixMaxProfile]) {
         guard pending?.spot.index != turn.actions.count else { return }
         cancelPreparation()
-        guard let spot = try? SixMaxSpot.pending(turn,startingStacks:starting) else { return }
+        guard let spot = try? SixMaxSpot.pending(turn,startingStacks:starting,profiles:profiles) else { return }
         let cache = self.cache
         let task = Task.detached(priority:.utility) {
             try spot.prepare(samples:spot.analysisSamples,cache:cache,warmPresets:true)
@@ -48,7 +48,7 @@ import PokerCore
 
     /// Only called once the ledger accepted the player's move. The first
     /// local explanation is available before the next screen redraw.
-    func played(_ action:SixMaxMove,turn:SixMaxTurn,starting:[Int]) {
+    func played(_ action:SixMaxMove,turn:SixMaxTurn,starting:[Int],profiles:[SixMaxProfile]) {
         do {
             let reserved = pending
             pending = nil
@@ -56,7 +56,7 @@ import PokerCore
             if let reserved, reserved.spot.index == turn.actions.count { spot = reserved.spot }
             else {
                 reserved?.task.cancel()
-                spot = try SixMaxSpot.pending(turn,startingStacks:starting)
+                spot = try SixMaxSpot.pending(turn,startingStacks:starting,profiles:profiles)
             }
             let observed = try spot.choosing(action)
             put(try SixMaxComment(instant:observed))

@@ -30,6 +30,7 @@ public final class SixMaxRangeCache: @unchecked Sendable {
         let known: [Int]
         let stacks: [Double]
         let actions: [HandAction]
+        let profile: SixMaxProfile
     }
     private let lock = NSLock()
     private var entries = [Key:[Double]]()
@@ -48,7 +49,7 @@ private struct SeatRange {
 
     init(spot:SixMaxSpot, seat:Int, cache:SixMaxRangeCache?) throws {
         self.seat = seat
-        let style = spot.style(at:seat)
+        let profile = spot.profile(at:seat)
         let known = spot.turn.hole + spot.turn.board
         let observations = spot.prior.indices.filter { spot.prior[$0].queue.first == seat }
         var weights = Cards.pairs(Cards.remaining(known))
@@ -58,7 +59,7 @@ private struct SeatRange {
             let board = Array(spot.turn.board.prefix(before.street))
             let history = Array(spot.turn.actions.prefix(i))
             let key = SixMaxRangeCache.Key(hero:spot.hero,known:spot.turn.hole + board,
-                                           stacks:before.stacks,actions:history+[action])
+                                           stacks:before.stacks,actions:history+[action],profile:profile)
             if let factors = cache?.read(key) {
                 for j in weights.indices { weights[j].weight *= factors[weights[j].key] }
                 continue
@@ -80,7 +81,7 @@ private struct SeatRange {
                 // Postflop, use independent draws for different suit blockers.
                 var rng = DealRandom(UInt32((i+1)*7919 + (pre ? 0 : pair.key)*397 + seat))
                 for _ in 0..<repeats {
-                    let proposal = SixMaxBot.response(view,style:style,seed:rng.next(),trials:48)
+                    let proposal = SixMaxBot.response(view,profile:profile,seed:rng.next(),trials:48)
                     if Self.group(proposal.kind,view) == Self.group(action.kind,view) { matches += 1 }
                 }
                 // Smooth very rare and manually edited lines instead of ever
@@ -304,7 +305,7 @@ extension SixMaxSpot {
                 let stream = deal.seed &+ UInt32(seat*17+state.street) &* 2654435761 &+ counts[seat]
                 counts[seat] &+= 1
                 if freeOnly && seat == hero { next = SixMaxMove(state.cost > 0 ? .fold : .check) }
-                else { next = SixMaxBot.response(visible,style:style(at:seat),seed:stream,trials:48) }
+                else { next = SixMaxBot.response(visible,profile:profile(at:seat),seed:stream,trials:48) }
                 if seat == hero && next.kind != .fold && next.kind != .check { reinvested = true }
                 if next.kind != .fold { direct = false }
             }

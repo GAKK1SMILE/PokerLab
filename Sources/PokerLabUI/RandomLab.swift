@@ -3,13 +3,17 @@ import PokerCore
 import Content
 import Training
 
+enum LabPage: String, CaseIterable {
+    case deal = "发牌与攻防", sixMax = "六人桌", matrix = "起手牌矩阵"
+}
+
 struct RandomLab: View {
     @EnvironmentObject var app: Workspace
     @EnvironmentObject var table: TableModel
     @AppStorage("PL.zoom") private var zoom = 1.0
     let width: CGFloat, height: CGFloat
     var body: some View {
-        VStack(alignment:.leading,spacing:app.selectedLab == 3 ? 12 : 22) {
+        VStack(alignment:.leading,spacing:app.selectedLab == .sixMax ? 12 : 22) {
             VStack(alignment:.leading,spacing:12) {
                 ViewThatFits(in:.horizontal) {
                     HStack(spacing:24) { tabs; Spacer(minLength:8); controls }
@@ -18,13 +22,13 @@ struct RandomLab: View {
                 Hairline()
             }
             switch app.selectedLab {
-            case 3: SixMaxTable(model:app.sixMax,width:width,height:height)
-            case 1: PolarView(width:width)
-            case 2: MatrixView(width:width)
-            default:
+            case .sixMax: SixMaxTable(model:app.sixMax,width:width,height:height)
+            case .matrix: MatrixView(width:width)
+            case .deal:
                 Rail(width,portion:0.43,pinTable:true) {
                     DealView(available:width < 890*zoom ? width : width*0.57-30)
                 } side: { AnalysisView() }
+                PolarView(width:width).id("polar")
                 if let result = table.odds, !table.concealed, [3,4].contains(table.deal.board.count) {
                     RunoutGrid(odds:result,width:width,street:table.deal.board.count,table:table).equatable().id("runouts")
                 }
@@ -33,13 +37,16 @@ struct RandomLab: View {
     }
     var tabs: some View {
         HStack(spacing:26) {
-            ForEach([0,3,1,2],id:\.self) { i in
-                TextTab(["随机发牌","攻防模型","起手牌矩阵","六人桌"][i],active:app.selectedLab == i) { app.selectedLab = i }
+            ForEach(LabPage.allCases,id:\.self) { page in
+                TextTab(page.rawValue,active:app.selectedLab == page) {
+                    app.selectedLab = page
+                    app.scrollToStart()
+                }
             }
         }.fixedSize()
     }
     @ViewBuilder var controls: some View {
-        if app.selectedLab == 3 { SixMaxControls(model:app.sixMax) }
+        if app.selectedLab == .sixMax { SixMaxControls(model:app.sixMax) }
         else {
             HStack(spacing:24) {
                 BarAction("自选混练","shuffle") { app.go(.mix) }
@@ -283,6 +290,17 @@ struct AnalysisView: View {
             }
         }
         VStack(spacing:10) {
+            Hairline()
+            Button { app.polarToken += 1 } label: {
+                HStack(alignment:.firstTextBaseline,spacing:10) {
+                    Text("攻防模型 ↓").type(14,.medium).fixedSize()
+                    Spacer(minLength:0)
+                    Text(table.followsDeal ? "纯诈唬保本弃牌率" : "独立参数 · 保本弃牌率")
+                        .captionPL().lineLimit(1).minimumScaleFactor(0.8)
+                    let g = table.polar
+                    Text(pct(g.bet/(g.pot+g.bet))).type(15,.medium,mono:true).fixedSize()
+                }.padding(.vertical,4).contentShape(Rectangle())
+            }.responsive(.link).help("到下方比较诈唬与抓诈策略")
             Hairline()
             Fold("计算过程与假设",open:$table.expanded) { Calculation(deal:deal,odds:odds) }.id("derivation")
             Hairline()

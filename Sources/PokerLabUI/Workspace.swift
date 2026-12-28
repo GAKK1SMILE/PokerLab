@@ -56,7 +56,7 @@ struct AnswerJump: Equatable {
     let store: LocalStore
     let table = TableModel()
     let matrix = MatrixInspection()
-    let sixMax = SixMaxModel()
+    let sixMax: SixMaxModel
     @Published var user: Learner {
         didSet {
             cachedVisible = nil
@@ -104,7 +104,8 @@ struct AnswerJump: Equatable {
     @Published var archive: Archive?
     @Published var importTable: TeachingTable?
     @Published var example: Exercise?
-    @Published var selectedLab = 0
+    @Published var selectedLab: LabPage = .deal
+    @Published var polarToken = 0
     @Published var reviewScope = ""
     @Published var showLabHistory = false
     @Published var historyID = ""
@@ -161,7 +162,7 @@ struct AnswerJump: Equatable {
             else if page != .history { reviewTab(.history) }
             return
         }
-        if target == .table && page == .lab { selectedLab = 0 }
+        if target == .table && page == .lab { selectedLab = .deal }
         go(target.page,root:true)
     }
     func reviewTab(_ next: Page) {
@@ -174,6 +175,7 @@ struct AnswerJump: Equatable {
     func tenHands() { start(catalog.levels.map(\.id),.ten) }
     var session: Session? { if case .play(let id) = page { return user.sessions[id] }; return nil }
     init(memory: Bool = false, directory: URL? = nil) throws {
+        sixMax = SixMaxModel(defaults:memory ? nil : .standard)
         let c = try Catalog.load()
         catalog = c
         course = Course(c)
@@ -311,8 +313,8 @@ struct AnswerJump: Equatable {
             if s.feedback, let rid = s.recordIDs.last { user.attempts[rid]?.draft.flagged.toggle() }
             persist()
         } else if case .record(let id) = page { user.attempts[id]?.draft.flagged.toggle(); persist() }
-        else if page == .lab && selectedLab == 3 { saveTableHand() }
-        else if page == .lab { table.mark(); toast("牌局已存入个人记录") }
+        else if page == .lab && selectedLab == .sixMax { saveTableHand() }
+        else if page == .lab && selectedLab == .deal { table.mark(); toast("牌局已存入个人记录") }
         else if case .level(let id) = page { favorite(id) }
     }
     func submit(_ token: String, skip: Bool = false) {

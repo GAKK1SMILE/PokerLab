@@ -39,7 +39,6 @@ struct Calculation: View {
                         }
                         LineItem("发牌种子",String(deal.seed))
                         if !odds.exact { LineItem("抽样种子",String(deal.simulation)) }
-                        LineItem("生成器版本","v"+String(deal.version))
                         Text("计算使用未舍入数值。只改金额时沿用同一批对局。").captionPL().frameLeft()
                     }.textSelection(.enabled).padding(.bottom,10)
                 }

@@ -8,8 +8,64 @@ import Training
     @Published private(set) var quick = false
     @Published private(set) var skipping = false
     @Published private(set) var failure: String?
-    @Published var confirmingCall = false
-    @Published var confirmingRestart = false { didSet { schedule() } }
+    enum Panel: Equatable {
+        case style(Int), custom(Int), allIn, callAllIn, restart
+    }
+    @Published private(set) var panel: Panel? { didSet { schedule() } }
+    @Published private(set) var preferences: TablePreferences
+    private let defaults: UserDefaults?
+
+    init(defaults:UserDefaults? = .standard) {
+        self.defaults = defaults
+        preferences = TablePreferences.load(defaults)
+    }
+
+    var canAdjustNow: Bool { session?.hand.actions.isEmpty == true && session?.hand.result == nil }
+
+    func openPanel(_ requested:Panel) {
+        guard reportRequest == nil, session != nil else { return }
+        switch requested {
+        case .style(let player),.custom(let player):
+            guard (1...5).contains(player), replayStep == nil else { return }
+        case .allIn:
+            guard isRunning, let turn = decision, turn.available.contains(.allIn),
+                  turn.cost < turn.stacks[turn.seat] else { return }
+        case .callAllIn:
+            guard isRunning, let turn = decision, turn.cost == turn.stacks[turn.seat] else { return }
+        case .restart: break
+        }
+        panel = requested
+    }
+
+    func closePanel() { panel = nil }
+
+    func confirmPanel() {
+        switch panel {
+        case .restart: start()
+        case .allIn,.callAllIn:
+            let action = SixMaxMove(panel == .callAllIn ? .call : .allIn)
+            closePanel()
+            play(action)
+        default: break
+        }
+    }
+
+    func setStyle(_ profile:SixMaxProfile, player:Int) {
+        guard panel == .style(player) || panel == .custom(player), (1...5).contains(player),
+              var game = session, replayStep == nil else { return }
+        var next = preferences
+        next.assign(profile,to:player)
+        if canAdjustNow {
+            do { try game.setProfilesBeforeAction(next.profiles) }
+            catch { failure = error.localizedDescription; closePanel(); return }
+            liveReview?.cancelPreparation()
+            session = game
+            frames = [game]
+        }
+        preferences = next
+        next.save(defaults)
+        closePanel()
+    }
     // The replay cursor only reads this hand's value snapshots. It never
     // rewinds the live engine or re-runs a computer decision.
     private var frames = [SixMaxSession]()
@@ -66,7 +122,7 @@ import Training
     private var visible = false
     private var pending: Task<Void,Never>?
 
-    var isRunning: Bool { visible && !paused && !confirmingRestart && reportRequest == nil && failure == nil }
+    var isRunning: Bool { visible && !paused && panel == nil && reportRequest == nil && failure == nil }
     var decision: SixMaxTurn? {
         guard let hand = session?.hand, let turn = hand.turn, turn.seat == hand.hero else { return nil }
         return turn
@@ -79,16 +135,16 @@ import Training
 
     func display(_ shown: Bool) {
         visible = shown
-        if !shown { confirmingCall = false }
+        if !shown && panel != nil { closePanel() }
         if shown && session == nil { start() }
         else { schedule() }
     }
 
     func start(seed: UInt32 = .random(in: .min ... .max)) {
         do {
-            session = try SixMaxSession(seed: seed)
+            session = try SixMaxSession(seed:seed,profiles:preferences.profiles)
             failure = nil
-            confirmingCall = false
+            panel = nil
             paused = false
             beginHand()
         } catch { failure = error.localizedDescription }
@@ -114,7 +170,7 @@ import Training
     func next() {
         guard isRunning, replayStep == nil, reportRequest == nil, session?.hand.result != nil else { return }
         do {
-            try session?.next()
+            try session?.next(profiles:preferences.profiles)
             beginHand()
         } catch { failure = error.localizedDescription }
         schedule()
@@ -135,20 +191,14 @@ import Training
     }
 
     func play(_ move: SixMaxMove) {
-        guard isRunning, !confirmingCall, let turn = decision, turn.available.contains(move.kind) else { return }
+        guard isRunning, let turn = decision, turn.available.contains(move.kind) else { return }
         apply(move)
     }
 
     func match() {
         guard isRunning, let turn = decision else { return }
-        if turn.cost == turn.stacks[turn.seat] { confirmingCall = true }
+        if turn.cost == turn.stacks[turn.seat] { openPanel(.callAllIn) }
         else { play(SixMaxMove(turn.cost == 0 ? .check : .call)) }
-    }
-
-    func callAllIn() {
-        confirmingCall = false
-        guard let turn = decision, turn.cost == turn.stacks[turn.seat] else { return }
-        play(.init(.call))
     }
 
     // A single queued step owns the next action or board reveal. Leaving
@@ -161,20 +211,20 @@ import Training
             return
         }
         if let decision {
-            liveReview?.anticipate(decision,starting:game.hand.startingStacks)
+            liveReview?.anticipate(decision,starting:game.hand.startingStacks,profiles:game.profiles)
             return
         }
         let delay = skipping ? 35 : game.hand.needsDeal ? (quick ? 270 : 720) : (quick ? 155 : 570)
         let turn = game.hand.turn
-        let style = turn.flatMap { game.style(at: $0.seat) }
+        let profile = turn.flatMap { game.profile(at:$0.seat) }
         pending = Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(delay))
                 let move: SixMaxMove?
-                if let turn, let style {
+                if let turn, let profile {
                     let seed = UInt32.random(in: .min ... .max)
                     move = await Task.detached(priority: .userInitiated) {
-                        SixMaxBot.choose(turn, style: style, seed: seed)
+                        SixMaxBot.choose(turn,profile:profile,seed:seed)
                     }.value
                 } else { move = nil }
                 try Task.checkCancellation()
@@ -189,7 +239,7 @@ import Training
                 let heroTurn = decision
                 try session?.act(move)
                 if let heroTurn, let session {
-                    liveReview?.played(move,turn:heroTurn,starting:session.hand.startingStacks)
+                    liveReview?.played(move,turn:heroTurn,starting:session.hand.startingStacks,profiles:session.profiles)
                 }
             } else { try session?.deal() }
             if let session { frames.append(session) }

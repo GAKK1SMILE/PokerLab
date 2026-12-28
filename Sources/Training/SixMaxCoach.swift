@@ -286,7 +286,7 @@ private extension SixMaxSpot {
     var facing: String {
         let remaining = ledger.queue.dropFirst().count
         if let seat = aggressor, turn.cost > 0 {
-            let prefix = ActionLedger.seats[seat] + "（" + style(at:seat).rawValue + "）"
+            let prefix = ActionLedger.seats[seat] + "（" + profile(at:seat).label + "）"
             let amount = SixMaxSession.amount(turn.high) + " BB"
             let last = turn.actions.lastIndex { $0.position == ActionLedger.seats[seat] }
             let situation = turn.stacks[seat] == 0 ? "全下到 " :
@@ -382,7 +382,7 @@ private extension SixMaxSpot {
             if street > 0 && rivals.count > 1 && share < 0.25 {
                 return "按当前对手范围，一起看到摊牌时你平均只占 \(pct(share,1))。不要只盯着最初下注的人，其他玩家也在争池。"
             }
-            if let a = aggressor, style(at:a) == .tight {
+            if let a = aggressor, profile(at:a).width <= 85 {
                 return "这位对手通常用较强的牌入池。不要把已经投入的筹码当成继续跟注的理由。"
             }
             if street == 5 { return "河牌没有改善机会。先数对手可能用来诈唬的组合，数量不够就弃牌。" }

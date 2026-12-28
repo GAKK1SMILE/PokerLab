@@ -291,11 +291,11 @@ enum SearchDestination: String, CaseIterable {
     case settings = "设置与备份"
     var keywords: String {
         switch self {
-        case .deal: return "牌桌 连续发牌 随机训练"
-        case .sixMax: return "德州扑克 人机 打牌 对战 电脑 6max 6人桌 练手"
+        case .deal: return "发牌与攻防 牌桌 连续发牌 随机训练"
+        case .sixMax: return "德州扑克 人机 打牌 对战 电脑 风格 自定义 6max 6人桌 练手"
         case .math: return "公式 权益 计算器 EV 保本"
         case .polar: return "极化 实验"
-        case .matrix: return "范围表 导入"
+        case .matrix: return "查看组合 描画范围 教学表 范围表 导入"
         case .gallery: return "关卡 专题 练习"
         case .history: return "答题记录 错题"
         case .review: return "薄弱 错题"
@@ -328,14 +328,20 @@ extension Workspace {
     func open(_ target: SearchDestination) {
         switch target {
         case .sixMax:
-            selectedLab = 3
+            selectedLab = .sixMax
             go(.lab)
         case .deal,.math,.polar,.matrix:
-            selectedLab = target == .matrix ? 2 : target == .polar ? 1 : 0
+            selectedLab = target == .matrix ? .matrix : .deal
             if target == .math && table.concealed {
                 toast("先提交或点击「看计算」后再展开公式")
             }
             go(.lab)
+            if target == .polar {
+                Task { @MainActor in
+                    await Task.yield()
+                    if self.page == .lab && self.selectedLab == .deal { self.polarToken += 1 }
+                }
+            } else if target == .deal { scrollToStart() }
             if target == .math && !table.concealed {
                 table.expanded = true
                 Task { @MainActor in
