@@ -13,7 +13,7 @@ public struct SixMaxReviewInput: Sendable {
         try SixMaxProfile.validate(profiles)
         guard ActionLedger.seats.indices.contains(hero), hole.count == 2,
               Cards.stages.contains(board.count), startingStacks.count == 6,
-              startingStacks.allSatisfy({ (100...10_000_000).contains($0) }) else {
+              startingStacks.allSatisfy({ (100...SixMaxHand.stackLimit).contains($0) }) else {
             throw LabError("缺少六人桌座位、手牌或起始筹码")
         }
         try Cards.validate(hole + board)

@@ -129,7 +129,9 @@ struct SixMaxDock: View {
                     else { app.saveTableHand() }
                 }.block(.edge,small:compact)
                 if !compact {
-                    if game.hand.stacks[game.hand.hero] < 100 { Caption("下一手补至 100 BB") }
+                    let left = game.hand.stacks[game.hand.hero]
+                    if left > SixMaxHand.stackLimit { Caption("下一手结转 " + SixMaxSession.amount(left-SixMaxHand.stackLimit) + " BB") }
+                    else if left < 100 { Caption("下一手补至 100 BB") }
                     else { Caption("下一手 " + ActionLedger.seats[(game.hand.hero+5)%6]) }
                 }
                 Spacer()

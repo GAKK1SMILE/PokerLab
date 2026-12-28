@@ -305,6 +305,12 @@ struct HistoryPage: View {
                                         if app.user.spaced, let item = app.user.review[a.id] { Caption(item.due.formatted(date:.numeric,time:.omitted)) }
                                         Button("移出复习") { app.user.review[a.id] = nil; app.persist() }.block(.muted,small:true)
                                     }
+                                    if let round = app.user.sessions[a.sessionID] {
+                                        let label = round.recordIDs.count == 1 ? "删除复盘" : "删除整轮（\(round.recordIDs.count) 条）"
+                                        Tool("trash",round.mayDeleteRecords ? label : "结束练习后可删除") {
+                                            app.deletion = .rounds([round])
+                                        }.disabled(!round.mayDeleteRecords)
+                                    }
                                 }
                                 Hairline()
                             }.id(a.id)
@@ -322,24 +328,29 @@ struct HistoryPage: View {
             }
         }
         ForEach(app.user.lab.reversed()) { item in
-            Button {
-                app.selectedLab = .deal; app.table.restore(item.deal); app.table.quiz = true; app.go(.lab)
-            } label: {
-                HStack(spacing:20) {
-                    CardRow(item.deal.hero,34)
-                    VStack(alignment:.leading,spacing:5) {
-                        Text(item.deal.street+"　"+item.deal.mode.rawValue+"  ·  "+bb(item.deal.bet)).type(15,.medium)
-                        Caption(item.date.formatted())
-                    }
-                    Spacer(minLength:0)
-                    if item.marked { Image(systemName:"flag.fill") }
-                    VStack(alignment:.trailing,spacing:5) {
-                        Text(item.choice.map { "选择"+$0.rawValue } ?? "已标记").type(14)
-                        Text(item.verdict?.headline ?? "回到牌局").captionPL()
-                    }
-                    Image(systemName:"arrow.up.right").font(.system(size:13))
-                }.contentShape(Rectangle())
-            }.responsive()
+            HStack(spacing:16) {
+                Button {
+                    app.selectedLab = .deal; app.table.restore(item.deal); app.table.quiz = true; app.go(.lab)
+                } label: {
+                    HStack(spacing:20) {
+                        CardRow(item.deal.hero,34)
+                        VStack(alignment:.leading,spacing:5) {
+                            Text(item.deal.street+"　"+item.deal.mode.rawValue+"  ·  "+bb(item.deal.bet)).type(15,.medium)
+                            Caption(item.date.formatted())
+                        }
+                        Spacer(minLength:0)
+                        if item.marked { Image(systemName:"flag.fill") }
+                        VStack(alignment:.trailing,spacing:5) {
+                            Text(item.choice.map { "选择"+$0.rawValue } ?? "已标记").type(14)
+                            Text(item.verdict?.headline ?? "回到牌局").captionPL()
+                        }
+                        Image(systemName:"arrow.up.right").font(.system(size:13))
+                    }.contentShape(Rectangle())
+                }.responsive()
+                Tool("trash","删除随机牌局") {
+                    app.deletion = RecordDeletion(title:"删除这条随机牌局？",detail:item.date.formatted()+" · "+item.deal.street+" · "+Cards.show(item.deal.hero),target:.deals([item.id]))
+                }
+            }
             Hairline()
         }
     }

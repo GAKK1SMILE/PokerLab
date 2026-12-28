@@ -11,13 +11,21 @@ public struct SixMaxSession: Sendable {
     public private(set) var id = UUID().uuidString
     public private(set) var number = 1
     public private(set) var reloaded = Set<Int>()
+    /// Cumulative excess by physical player, so moving the button cannot
+    /// transfer a player's reserve to the next seat.
+    public private(set) var banked = [Int](repeating:0,count:6)
+    public private(set) var transferred = [Int](repeating:0,count:6)
     private var previousNet = 0
     private var started = Date()
 
-    public init(seed: UInt32 = .random(in: .min ... .max), profiles: [SixMaxProfile] = SixMaxProfile.defaults) throws {
+    public init(seed: UInt64 = .random(in: .min ... .max), profiles: [SixMaxProfile] = SixMaxProfile.defaults) throws {
+        try self.init(hand:SixMaxHand(stacks:Array(repeating:Self.buyIn,count:6),hero:0,seed:seed),profiles:profiles)
+    }
+
+    init(hand:SixMaxHand,profiles:[SixMaxProfile]) throws {
         try SixMaxProfile.validate(profiles)
         self.profiles = profiles
-        hand = try SixMaxHand(stacks: Array(repeating: Self.buyIn, count: 6), hero: 0, seed: seed)
+        self.hand = hand
     }
 
     public func seat(for player: Int) -> Int { (player + hand.hero) % 6 }
@@ -40,16 +48,21 @@ public struct SixMaxSession: Sendable {
     public mutating func act(_ move: SixMaxMove) throws { try hand.act(move) }
     public mutating func deal() throws { try hand.dealNextStreet() }
 
-    public mutating func next(seed: UInt32 = .random(in: .min ... .max), profiles: [SixMaxProfile]? = nil) throws {
+    public mutating func next(seed: UInt64 = .random(in: .min ... .max), profiles: [SixMaxProfile]? = nil) throws {
         guard hand.result != nil else { throw LabError("请先完成这一手") }
         if let profiles { try SixMaxProfile.validate(profiles) }
         let final = hand.stacks
         let rotated = final.indices.map { final[($0 + 1) % 6] }
         let reload = Set(rotated.indices.filter { rotated[$0] < 100 })
-        let next = try SixMaxHand(stacks: rotated.map { $0 < 100 ? Self.buyIn : $0 },
+        let excess = rotated.map { max(0,$0-SixMaxHand.stackLimit) }
+        let next = try SixMaxHand(stacks: rotated.map { $0 < 100 ? Self.buyIn : min($0,SixMaxHand.stackLimit) },
                                   hero: (hand.hero + 5) % 6, seed: seed)
         // Book only settled profits, never the practice-chip reload.
         previousNet += delta
+        transferred = excess
+        for i in excess.indices where excess[i] > 0 {
+            banked[(i-next.hero+6)%6] += excess[i]
+        }
         if let profiles { self.profiles = profiles }
         hand = next
         number += 1

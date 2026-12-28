@@ -111,7 +111,7 @@ struct SixMaxHandTests {
 
     @Test func allInRunoutAndSidePots() throws {
         let stacks = [1000, 499, 401, 300, 200, 100]
-        var hand = try SixMaxHand(stacks: stacks, hero: 3, seed: 1)
+        var hand = try SixMaxHand(stacks: stacks, hero: 3, seed: 26)
         for seat in 0..<5 {
             #expect(hand.turn?.seat == seat)
             try hand.act(.init(.allIn))
@@ -135,10 +135,10 @@ struct SixMaxHandTests {
     }
 
     @Test func foldedMoneyAndSplitPot() throws {
-        // Seed 8 ties BTN and BB. Folded money does not create side pots,
+        // Seed 100 ties BTN and BB. Folded money does not create side pots,
         // and an odd unit goes to BB as the first winner left of the button.
         for (co, btn, shares) in [(704, 1005, [1684, 1684]), (705, 1007, [1687, 1686])] {
-            var hand = try SixMaxHand(stacks: full, hero: 0, seed: 8)
+            var hand = try SixMaxHand(stacks: full, hero: 0, seed: 100)
             for to in [201, 403, co, btn] { try hand.act(.init(.raise, to: to)) }
             try hand.act(.init(.fold))
             try hand.act(.init(.call))

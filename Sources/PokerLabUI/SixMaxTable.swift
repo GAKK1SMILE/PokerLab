@@ -11,7 +11,7 @@ struct SixMaxControls: View {
                 .popover(isPresented:$showGuide) {
                     VStack(alignment:.leading,spacing:13) {
                         Subhead("六人桌 · 离线练习")
-                        Text("每人 100 BB，盲注 0.5 / 1 BB。庄位每手顺时针移动。筹码不足 1 BB 时，下一手自动补至 100 BB，补码不计入净额。")
+                        Text("每人 100 BB，盲注 0.5 / 1 BB。庄位每手顺时针移动。筹码不足 1 BB 时，下一手自动补至 100 BB，补码不计入净额。超过 100,000 BB 的部分将自动转出，保留本桌累计净额。")
                         Text("跟注显示还需投入的筹码。下注、加到和全下显示本街累计额。加注时，底池比例按跟注后的底池计算。")
                         Text("电脑只看自己的手牌和公开信息。点击对手的风格框切换打法，也可以自定义。离开页面会暂停，结算后会自动逐步点评。存入个人牌谱后可以重新查看。")
                     }.type(14).lineSpacing(4).fixedSize(horizontal:false,vertical:true)

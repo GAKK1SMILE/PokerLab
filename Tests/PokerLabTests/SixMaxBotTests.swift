@@ -81,7 +81,7 @@ private func headsUpTurn(_ hole: String, on board: String, facing bet: Int = 0) 
     var rng = DealRandom(6327)
     for hand in 0..<48 {
         let stacks = hand.isMultiple(of: 2) ? [100,132,270,403,1000,2000] : Array(repeating: 10_000, count: 6)
-        var game = try SixMaxHand(stacks: stacks, hero: hand % 6, seed: rng.next())
+        var game = try SixMaxHand(stacks: stacks, hero: hand % 6, seed: UInt64(rng.next()))
         while game.result == nil {
             if game.needsDeal { try game.dealNextStreet(); continue }
             let turn = try #require(game.turn)

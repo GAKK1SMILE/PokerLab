@@ -96,6 +96,7 @@ struct AnswerJump: Equatable {
     }
     @Published var pages: [Page] = [.gallery]
     @Published var panel: Panel?
+    @Published var deletion: RecordDeletion?
     @Published var listing = Listing()
     @Published var globalQuery = ""
     @Published var mixIDs = [String]()

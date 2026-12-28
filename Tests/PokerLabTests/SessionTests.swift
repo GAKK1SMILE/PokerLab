@@ -148,3 +148,30 @@ private func submit(_ learner: inout Learner, _ sid: String, _ c: Catalog, corre
     let restored = try Archive.preview(export,catalog:c)
     #expect(restored.learner.challengeScores("E303").first?.total == 0)
 }
+
+@Test @MainActor func deleteTrainingRoundAndReopen() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:folder) }
+    let catalog = try Catalog.load()
+    let store = try LocalStore(directory:folder)
+    var user = try store.load(catalog:catalog)
+    let challenge = try Planner.plan(["E303"],catalog:catalog,mode:.challenge,seed:65)
+    let pending = try Planner.plan(["A103"],catalog:catalog,mode:.practice,seed:10)
+    try user.add(challenge)
+    try user.add(pending)
+    for _ in 0..<5 { try submit(&user,challenge.id,catalog,reason:false) }
+    user.notes["E303"] = "保留"
+    user.favorites.insert("E303")
+    try store.save(user)
+    #expect(!user.review.isEmpty && user.attempts.count == 5)
+    let original = user
+    #expect(throws:LabError.self) { try user.deleteRounds([challenge.id,pending.id]) }
+    #expect(user == original)
+    try user.deleteRounds([challenge.id])
+    try user.validate(catalog:catalog)
+    try store.save(user)
+    let after = try LocalStore(directory:folder).load(catalog:catalog)
+    #expect(after.review.isEmpty && after.attempts.isEmpty && after.challengeScores("E303").isEmpty)
+    #expect(after.sessions[pending.id] == pending)
+    #expect(after.notes["E303"] == "保留" && after.favorites.contains("E303"))
+}

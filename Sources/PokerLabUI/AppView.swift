@@ -123,6 +123,7 @@ struct Shell: View {
             }.hidden()
         }
         .modifier(SixMaxPanelLayer(model:app.sixMax,active:atTable))
+        .sheet(item:$app.deletion) { DeleteRecordSheet(request:$0).environmentObject(app) }
         .sheet(item:$app.panel) { p in PanelView(panel:p).environmentObject(app).environmentObject(app.table) }
         .alert("PokerLab",isPresented:Binding(get:{app.error != nil},set:{ if !$0 { app.error = nil } })) {
             Button("好",role:.cancel) { app.error = nil }
@@ -169,7 +170,7 @@ struct Shell: View {
         }
     }
     func handle(_ e: KeyPress) -> KeyPress.Result {
-        if app.panel != nil || NSApp.keyWindow?.firstResponder is NSTextView || !e.modifiers.intersection([.command,.control,.option]).isEmpty { return .ignored }
+        if app.deletion != nil || app.panel != nil || NSApp.keyWindow?.firstResponder is NSTextView || !e.modifiers.intersection([.command,.control,.option]).isEmpty { return .ignored }
         if atTable && app.sixMax.panel != nil {
             if e.key == .escape { app.sixMax.closePanel() }
             return .handled

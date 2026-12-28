@@ -149,7 +149,7 @@ import Training
         else { schedule() }
     }
 
-    func start(seed: UInt32 = .random(in: .min ... .max)) {
+    func start(seed: UInt64 = .random(in: .min ... .max)) {
         do {
             try beginHand(SixMaxSession(seed:seed,profiles:preferences.profiles))
             failure = nil

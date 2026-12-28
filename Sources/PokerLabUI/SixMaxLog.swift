@@ -17,6 +17,9 @@ struct SixMaxLog: View {
                 Spacer()
                 Text(signed(Double(game.net)/100)).type(14,.semibold,mono:true)
             }
+            if game.banked[0] > 0 {
+                Caption("已结转 \(SixMaxSession.amount(game.banked[0])) BB · 已计入净额")
+            }
             Hairline()
             HStack {
                 Text("本手行动").type(14,.semibold)
@@ -26,6 +29,9 @@ struct SixMaxLog: View {
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment:.leading,spacing:10) {
+                        ForEach(game.transferred.indices.filter { game.transferred[$0] > 0 },id:\.self) { seat in
+                            Text(game.label(seat)+" 已结转 "+SixMaxSession.amount(game.transferred[seat])+" BB").captionPL()
+                        }
                         if !game.reloaded.isEmpty {
                             let names = game.reloaded.sorted().map { game.label($0) }.joined(separator:"、")
                             Text(names + " 已补至 100 BB").captionPL()

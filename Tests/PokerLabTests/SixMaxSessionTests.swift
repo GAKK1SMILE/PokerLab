@@ -1,6 +1,6 @@
 import PokerCore
 import Testing
-import Training
+@testable import Training
 
 private func checkedSixMaxRecord(_ session: SixMaxSession) throws -> HandHistory {
     let hand = session.hand
@@ -33,7 +33,7 @@ private func checkedSixMaxRecord(_ session: SixMaxSession) throws -> HandHistory
     let profiles = (0..<6).map { session.profile(at: $0) }
     let deltas = [-9_950, 50, -50, 0, 0, 0, 0, 50]
     for i in deltas.indices {
-        if i > 0 { try session.next(seed: UInt32(90 + i)) }
+        if i > 0 { try session.next(seed: UInt64(90 + i)) }
         #expect(session.number == i + 1)
         #expect(session.net == net)
         #expect(session.delta == 0)
@@ -134,4 +134,26 @@ private func checkedSixMaxRecord(_ session: SixMaxSession) throws -> HandHistory
         if folded { #expect(opponent.isEmpty) }
         else { #expect(opponent == session.hand.visibleHands[5]) }
     }
+}
+
+@Test func fullSeedAndAutomaticSettlement() throws {
+    let low = try SixMaxSession(seed:7)
+    let high = try SixMaxSession(seed:7 + (1 << 56))
+    let repeatHigh = try SixMaxSession(seed:7 + (1 << 56))
+    #expect(low.hand.visibleHands != high.hand.visibleHands)
+    #expect(high.hand.visibleHands == repeatHigh.hand.visibleHands)
+    var stacks = [Int](repeating:10_000,count:6)
+    stacks[5] = SixMaxHand.stackLimit
+    let first = try SixMaxHand(stacks:stacks,hero:5,seed:UInt64.max)
+    var game = try SixMaxSession(hand:first,profiles:SixMaxProfile.defaults)
+    for _ in 0..<5 { try game.act(.init(.fold)) }
+    #expect(game.net == 50)
+    try game.next(seed:0)
+    #expect(game.hand.hero == 4 && game.banked[0] == 50)
+    #expect(game.transferred[4] == 50 && game.net == 50)
+    #expect(game.hand.startingStacks[4] == SixMaxHand.stackLimit)
+    for _ in 0..<5 { try game.act(.init(.fold)) }
+    try game.next(seed:1)
+    #expect(game.net == 0 && game.banked[0] == 50)
+    #expect(game.transferred.allSatisfy { $0 == 0 })
 }

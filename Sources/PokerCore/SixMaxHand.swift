@@ -1,8 +1,22 @@
 import Foundation
 
+/// SplitMix64 for reproducible table shuffles. Course examples and saved
+/// calculator codes continue to use their original generator.
+private struct TableRandom: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9e3779b97f4a7c15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xbf58476d1ce4e5b9
+        z = (z ^ (z >> 27)) &* 0x94d049bb133111eb
+        return z ^ (z >> 31)
+    }
+}
+
 /// One six-handed cash hand. The ledger runs the betting, while this value
 /// controls when the next street and the opponents' cards become visible.
 public struct SixMaxHand: Sendable {
+    public static let stackLimit = 10_000_000 // 100,000 BB
     public let hero: Int
     public let startingStacks: [Int]
     public private(set) var board = [Int]()
@@ -15,9 +29,9 @@ public struct SixMaxHand: Sendable {
     private let hands: [[Int]]
     private let runout: [Int]
 
-    public init(stacks: [Int], hero: Int, seed: UInt32) throws {
+    public init(stacks: [Int], hero: Int, seed: UInt64) throws {
         guard ActionLedger.seats.indices.contains(hero) else { throw LabError("请选择有效座位") }
-        guard stacks.count == 6, stacks.allSatisfy({ (100...10_000_000).contains($0) }) else {
+        guard stacks.count == 6, stacks.allSatisfy({ (100...Self.stackLimit).contains($0) }) else {
             throw LabError("六个位置的起始筹码须在 1 至 100,000 BB 之间")
         }
         self.hero = hero
@@ -27,8 +41,9 @@ public struct SixMaxHand: Sendable {
 
         // Deal twice clockwise from the small blind. Burn one card before
         // each street, so only 20 draws are needed for a complete hand.
-        var random = DealRandom(seed)
-        let deck = random.sample(Cards.deck, 20)
+        var random = TableRandom(state:seed)
+        var deck = Cards.deck
+        for i in 0..<20 { deck.swapAt(i,Int.random(in:i..<52,using:&random)) }
         hands = stacks.indices.map { seat in
             let first = (seat + 2) % 6
             return [deck[first], deck[first + 6]]

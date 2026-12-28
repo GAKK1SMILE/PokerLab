@@ -69,6 +69,8 @@ struct SettingsPage: View {
                     }
                     Hairline()
                     Text("输入文字时，按键优先用于编辑。").captionPL()
+                    Hairline()
+                    HistoryCleanup()
                 }
             }
         }
@@ -203,7 +205,14 @@ struct HandsPage: View {
             }
             ForEach(app.user.hands.values.sorted { $0.date > $1.date }) { h in
                 Hairline()
-                Subhead(h.title.isEmpty ? h.position+"  ·  "+h.date.formatted() : h.title)
+                let title = h.title.isEmpty ? h.position+"  ·  "+h.date.formatted() : h.title
+                HStack {
+                    Subhead(title)
+                    Spacer()
+                    Tool("trash","删除牌谱") {
+                        app.deletion = RecordDeletion(title:"删除这份牌谱？",detail:title+"\n将一并删除这手牌的行动记录和笔记。",target:.hands([h.id]))
+                    }
+                }
                 Text("\(h.position)　手牌 \(h.hero.isEmpty ? "未知" : h.hero)").type(16)
                 if h.usesLedger {
                     HandPlayback(hand:h,reveal:revealed.contains(h.id)).id(h.actions)
